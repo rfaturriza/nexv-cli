@@ -315,10 +315,13 @@ impl Relay {
             Some(handle)
         };
         #[cfg(windows)]
-        ctrlc::set_handler(move || {
+        match ctrlc::set_handler(move || {
             stop_sig.store(true, Ordering::Release);
             server_sig.unblock();
-        })?;
+        }) {
+            Ok(()) | Err(ctrlc::Error::MultipleHandlers) => {}
+            Err(err) => return Err(err.into()),
+        }
         self.serve_until(&server, config, &stop)?;
         #[cfg(unix)]
         if let Some(handle) = signal_handle {

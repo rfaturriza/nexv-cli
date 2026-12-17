@@ -196,10 +196,10 @@ pub fn open(dir: &Path, options: Options, create_if_missing: bool) -> Result<Ide
     let record = read_file(dir)?;
     let seed = if let Some(protected) = record.protected {
         #[cfg(target_os = "linux")]
-        if !options.passphrase_stdin {
-            if let Some(seed) = session::load(dir, record.public)? {
-                return verified(&seed, record.public);
-            }
+        if !options.passphrase_stdin
+            && let Some(seed) = session::load(dir, record.public)?
+        {
+            return verified(&seed, record.public);
         }
         let pass = passphrase("Device passphrase: ", options.passphrase_stdin, false)?;
         unlock_protected(&protected, &pass)?

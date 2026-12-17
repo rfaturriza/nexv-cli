@@ -1501,7 +1501,6 @@ name = "nexv-agent-guard"
 version = "1.0.0"
 dependencies = [
  "anyhow",
- "serde",
  "serde_json",
  "sysinfo",
  "tempfile",

@@ -5,7 +5,10 @@ use std::process::{Command, Stdio};
 pub(super) fn start(argv: &[String], values: Values, redactor: &Redactor) -> Result<i32> {
     // The child shares the console and receives Ctrl+C directly. Keep the
     // supervisor alive long enough to drain the redacted output and exit code.
-    ctrlc::set_handler(|| {})?;
+    match ctrlc::set_handler(|| {}) {
+        Ok(()) | Err(ctrlc::Error::MultipleHandlers) => {}
+        Err(err) => return Err(err.into()),
+    }
     let mut command = Command::new(&argv[0]);
     command
         .args(&argv[1..])

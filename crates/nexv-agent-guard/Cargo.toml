@@ -7,7 +7,6 @@ publish.workspace = true
 
 [dependencies]
 anyhow.workspace = true
-serde.workspace = true
 serde_json.workspace = true
 tempfile.workspace = true
 sysinfo = { version = "0.37", default-features = false, features = ["system"] }

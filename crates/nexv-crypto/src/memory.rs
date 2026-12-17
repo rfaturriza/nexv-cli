@@ -75,11 +75,49 @@ fn lock(map: &MmapMut) -> std::io::Result<()> {
 #[cfg(windows)]
 #[allow(unsafe_code)]
 fn lock(map: &MmapMut) -> std::io::Result<()> {
+    use windows_sys::Win32::Foundation::ERROR_WORKING_SET_QUOTA;
+    use windows_sys::Win32::System::Memory::VirtualLock;
+    use windows_sys::Win32::System::Threading::{
+        GetCurrentProcess, GetProcessWorkingSetSize, SetProcessWorkingSetSize,
+    };
+
+    static QUOTA_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    const MAX_AUTO_WORKING_SET: usize = 64 * 1024 * 1024;
+
     // SAFETY: the anonymous mapping is live, committed and owned exclusively
     // by this buffer. Unmapping releases the lock after Zeroize runs.
-    let result =
-        unsafe { windows_sys::Win32::System::Memory::VirtualLock(map.as_ptr().cast(), map.len()) };
-    if result == 0 {
+    let result = unsafe { VirtualLock(map.as_ptr().cast(), map.len()) };
+    if result != 0 {
+        return Ok(());
+    }
+    let err = std::io::Error::last_os_error();
+    if err.raw_os_error() != Some(ERROR_WORKING_SET_QUOTA.cast_signed()) {
+        return Err(err);
+    }
+
+    // Parallel tests or large vaults can exceed Windows' ~200 KiB default
+    // minimum working set; grow the process soft working-set floor once under
+    // serialization and retry VirtualLock.
+    let _guard = QUOTA_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if unsafe { VirtualLock(map.as_ptr().cast(), map.len()) } != 0 {
+        return Ok(());
+    }
+
+    let process = unsafe { GetCurrentProcess() };
+    let mut min = 0usize;
+    let mut max = 0usize;
+    if unsafe { GetProcessWorkingSetSize(process, &mut min, &mut max) } != 0 {
+        let grow = map.len().saturating_add(1024 * 1024);
+        let new_min = min.saturating_add(grow);
+        if new_min <= MAX_AUTO_WORKING_SET {
+            let new_max = max.max(new_min.saturating_add(4 * 1024 * 1024));
+            let _ = unsafe { SetProcessWorkingSetSize(process, new_min, new_max) };
+        }
+    }
+
+    if unsafe { VirtualLock(map.as_ptr().cast(), map.len()) } == 0 {
         return Err(std::io::Error::last_os_error());
     }
     Ok(())
