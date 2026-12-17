@@ -37,17 +37,8 @@ pub struct Options {
     pub passphrase_stdin: bool,
 }
 
-/// # Errors
-/// Reads one line into locked memory or prompts on the controlling terminal.
-/// Empty input at EOF is an error. A blank line denotes an empty value.
-pub fn input(prompt: &str, stdin: bool, limit: usize) -> Result<LockedBuffer> {
-    if !stdin {
-        let value = Zeroizing::new(rpassword::prompt_password(prompt)?);
-        ensure!(value.len() <= limit, "input exceeds size limit");
-        return LockedBuffer::copy(value.as_bytes());
-    }
+fn read_line_locked(mut reader: impl Read, limit: usize) -> Result<LockedBuffer> {
     let mut data = LockedBuffer::new(limit + 2)?;
-    let mut reader = io::stdin().lock();
     let mut count = 0;
     loop {
         ensure!(count < data.expose().len(), "input exceeds size limit");
@@ -69,13 +60,30 @@ pub fn input(prompt: &str, stdin: bool, limit: usize) -> Result<LockedBuffer> {
 }
 
 /// # Errors
-/// Requires a non-trivial passphrase and interactive confirmation for new credentials.
-pub fn passphrase(prompt: &str, stdin: bool, creating: bool) -> Result<LockedBuffer> {
-    let value = input(prompt, stdin, 4096)?;
+/// Reads one line into locked memory or prompts on the controlling terminal.
+/// Empty input at EOF is an error. A blank line denotes an empty value.
+pub fn input(prompt: &str, stdin: bool, limit: usize) -> Result<LockedBuffer> {
+    if !stdin {
+        let value = Zeroizing::new(rpassword::prompt_password(prompt)?);
+        ensure!(value.len() <= limit, "input exceeds size limit");
+        return LockedBuffer::copy(value.as_bytes());
+    }
+    read_line_locked(io::stdin().lock(), limit)
+}
+
+fn check_passphrase(value: &LockedBuffer) -> Result<()> {
     ensure!(
         value.expose().len() >= 12,
         "use a passphrase of at least 12 bytes"
     );
+    Ok(())
+}
+
+/// # Errors
+/// Requires a non-trivial passphrase and interactive confirmation for new credentials.
+pub fn passphrase(prompt: &str, stdin: bool, creating: bool) -> Result<LockedBuffer> {
+    let value = input(prompt, stdin, 4096)?;
+    check_passphrase(&value)?;
     if creating && !stdin {
         let check = input("Repeat passphrase: ", false, 4096)?;
         ensure!(value.expose() == check.expose(), "passphrases differ");
@@ -106,27 +114,60 @@ fn read_native(entry: &keyring::Entry) -> Result<LockedBuffer> {
     LockedBuffer::copy(&bytes)
 }
 
+fn create_headless(dir: &Path, password: &LockedBuffer) -> Result<Identity> {
+    check_passphrase(password)?;
+    let seed = generate_key()?;
+    let id = Identity::from_seed(&seed)?;
+    let public = id.public();
+    let salt = random()?;
+    let key = derive_recovery_key(password, &salt)?;
+    let record = DeviceFile {
+        public,
+        protected: Some(Protected {
+            salt,
+            seed: Sealed::seal(&key, DEVICE_AAD, seed.expose())?,
+        }),
+    };
+    storage::write_atomic(
+        &dir.join("device.json"),
+        &serde_json::to_vec(&record)?,
+        true,
+    )?;
+    Ok(id)
+}
+
+fn unlock_protected(protected: &Protected, password: &LockedBuffer) -> Result<LockedBuffer> {
+    let key = derive_recovery_key(password, &protected.salt)?;
+    protected.seed.open(&key, DEVICE_AAD)
+}
+
+#[cfg(test)]
+fn open_headless(dir: &Path, password: &LockedBuffer) -> Result<Identity> {
+    let record = read_file(dir)?;
+    let protected = record
+        .protected
+        .context("this device requires the OS keyring")?;
+    let seed = unlock_protected(&protected, password)?;
+    verified(&seed, record.public)
+}
+
 fn create(dir: &Path, options: Options) -> Result<Identity> {
     ensure!(
         options.headless || !options.passphrase_stdin,
         "use --headless to initialize an encrypted passphrase device"
     );
+    if options.headless {
+        let password = passphrase("New device passphrase: ", options.passphrase_stdin, true)?;
+        return create_headless(dir, &password);
+    }
     let seed = generate_key()?;
     let id = Identity::from_seed(&seed)?;
     let public = id.public();
-    let protected = if options.headless {
-        let password = passphrase("New device passphrase: ", options.passphrase_stdin, true)?;
-        let salt = random()?;
-        let key = derive_recovery_key(&password, &salt)?;
-        Some(Protected {
-            salt,
-            seed: Sealed::seal(&key, DEVICE_AAD, seed.expose())?,
-        })
-    } else {
-        store_native(&native(public)?, &seed)?;
-        None
+    store_native(&native(public)?, &seed)?;
+    let record = DeviceFile {
+        public,
+        protected: None,
     };
-    let record = DeviceFile { public, protected };
     storage::write_atomic(
         &dir.join("device.json"),
         &serde_json::to_vec(&record)?,
@@ -161,8 +202,7 @@ pub fn open(dir: &Path, options: Options, create_if_missing: bool) -> Result<Ide
             }
         }
         let pass = passphrase("Device passphrase: ", options.passphrase_stdin, false)?;
-        let key = derive_recovery_key(&pass, &protected.salt)?;
-        protected.seed.open(&key, DEVICE_AAD)?
+        unlock_protected(&protected, &pass)?
     } else {
         ensure!(
             !options.headless && !options.passphrase_stdin,
@@ -181,3 +221,68 @@ fn verified(seed: &LockedBuffer, public: PublicDevice) -> Result<Identity> {
 
 #[cfg(target_os = "linux")]
 pub use session::{lock, unlock};
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn line_reader_and_passphrase_length_enforced() -> Result<()> {
+        let parsed = read_line_locked(b"secret-value\r\nsecond".as_slice(), 64)?;
+        assert_eq!(parsed.expose(), b"secret-value");
+        assert_eq!(read_line_locked(b"\n".as_slice(), 64)?.expose(), b"");
+        assert!(read_line_locked(b"".as_slice(), 64).is_err());
+        assert!(read_line_locked(b"123456\n".as_slice(), 4).is_err());
+
+        let short = LockedBuffer::copy(b"too-short")?;
+        assert!(check_passphrase(&short).is_err());
+        let ok = LockedBuffer::copy(b"valid-passphrase")?;
+        assert!(check_passphrase(&ok).is_ok());
+        Ok(())
+    }
+
+    #[test]
+    fn headless_device_lifecycle_and_fail_closed_guards() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let dir = temp.path().join("private");
+        storage::private_dir(&dir)?;
+        let pass = LockedBuffer::copy(b"strong-headless-passphrase")?;
+        let created = create_headless(&dir, &pass)?;
+        let reopened = open_headless(&dir, &pass)?;
+        assert_eq!(created.public(), reopened.public());
+
+        let wrong = LockedBuffer::copy(b"wrong-headless-passphrase")?;
+        assert!(open_headless(&dir, &wrong).is_err());
+
+        // Switching native device metadata refuses --headless
+        let native_dir = temp.path().join("native");
+        storage::private_dir(&native_dir)?;
+        let pub_dev = created.public();
+        storage::write_atomic(
+            &native_dir.join("device.json"),
+            &serde_json::to_vec(&DeviceFile {
+                public: pub_dev,
+                protected: None,
+            })?,
+            true,
+        )?;
+        assert!(
+            open(
+                &native_dir,
+                Options {
+                    headless: true,
+                    passphrase_stdin: false,
+                },
+                false,
+            )
+            .is_err()
+        );
+
+        // Missing device.json with existing vault.sqlite is refused
+        let orphan = temp.path().join("orphan");
+        storage::private_dir(&orphan)?;
+        std::fs::write(orphan.join("vault.sqlite"), b"stub")?;
+        assert!(open(&orphan, Options::default(), true).is_err());
+        Ok(())
+    }
+}

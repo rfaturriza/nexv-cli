@@ -118,3 +118,38 @@ pub fn unsafe_command(argv: &[String]) -> bool {
         )
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn unsafe_command_blocks_shells_dumpers_and_eval_flags() {
+        for blocked in [
+            vec![],
+            vec![""],
+            vec!["sh", "-c", "echo hi"],
+            vec!["/bin/bash", "script.sh"],
+            vec!["pwsh"],
+            vec!["printenv"],
+            vec!["env"],
+            vec!["echo", "$SECRET"],
+            vec!["nexv", "get", "SECRET"],
+            vec!["python3", "-c", "import os; print(os.environ)"],
+            vec!["node", "-e", "console.log(process.env)"],
+            vec!["ruby", "--eval", "puts ENV"],
+        ] {
+            let argv: Vec<String> = blocked.into_iter().map(str::to_owned).collect();
+            assert!(unsafe_command(&argv), "expected blocked: {argv:?}");
+        }
+
+        for allowed in [
+            vec!["cargo", "test"],
+            vec!["python3", "manage.py", "migrate"],
+            vec!["/usr/bin/true"],
+        ] {
+            let argv: Vec<String> = allowed.into_iter().map(str::to_owned).collect();
+            assert!(!unsafe_command(&argv), "expected allowed: {argv:?}");
+        }
+    }
+}

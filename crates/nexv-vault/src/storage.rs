@@ -196,3 +196,32 @@ pub fn exclusive_lock(path: &Path) -> Result<File> {
         .map_err(|_| anyhow!("NEXV is busy, retry when the other command completes"))?;
     Ok(file)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn regular_file_and_exclusive_lock_enforce_constraints() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let priv_dir = dir.path().join("priv");
+        private_dir(&priv_dir)?;
+        let target = priv_dir.join("data.bin");
+        write_atomic(&target, b"hello", true)?;
+        assert_eq!(read_limited(&target, 10)?, b"hello");
+        assert!(read_limited(&target, 4).is_err());
+
+        #[cfg(unix)]
+        {
+            let link = priv_dir.join("link.bin");
+            std::os::unix::fs::symlink(&target, &link)?;
+            assert!(open_regular(&link, false).is_err());
+            assert!(private_file(&link).is_err());
+        }
+
+        let lock_path = priv_dir.join("op.lock");
+        let _guard = exclusive_lock(&lock_path)?;
+        assert!(exclusive_lock(&lock_path).is_err());
+        Ok(())
+    }
+}

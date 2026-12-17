@@ -169,3 +169,68 @@ fn check_links(file: &File) -> Result<()> {
     );
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parse_quotes_escapes_comments_and_bom() -> Result<()> {
+        let input = "\u{feff}# comment\nexport A = plain # inline\nB='single # kept'\nC=\"line1\\nline2\\t\\\\\\$x\"\nEMPTY=\n";
+        let values = parse_dotenv(input.as_bytes())?;
+        assert_eq!(values["A"].expose(), b"plain");
+        assert_eq!(values["B"].expose(), b"single # kept");
+        assert_eq!(values["C"].expose(), b"line1\nline2\t\\$x");
+        assert_eq!(values["EMPTY"].expose(), b"");
+        Ok(())
+    }
+
+    #[test]
+    fn parse_rejects_ambiguous_or_malformed_inputs() {
+        for bad in [
+            b"A=1\nA=2\n".as_slice(),
+            b"API_KEY=1\napi_key=2\n".as_slice(),
+            b"A=\"\\q\"\n".as_slice(),
+            b"A=\"unterminated\n".as_slice(),
+            b"A='x' trailing\n".as_slice(),
+            b"A=foo\0bar\n".as_slice(),
+            b"# only comments\n".as_slice(),
+            b"1BAD=val\n".as_slice(),
+        ] {
+            assert!(parse_dotenv(bad).is_err());
+        }
+    }
+
+    #[test]
+    fn shred_overwrites_and_removes_regular_file() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join(".env");
+        fs::write(&path, b"SECRET_TOKEN=synthetic-shred-test\n")?;
+        let import = ImportFile::open(&path, true)?;
+        assert_eq!(
+            import.values["SECRET_TOKEN"].expose(),
+            b"synthetic-shred-test"
+        );
+        import.shred()?;
+        assert!(!path.exists());
+        Ok(())
+    }
+
+    #[test]
+    fn shred_rejects_replaced_or_hard_linked_file() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join(".env");
+        fs::write(&path, b"KEY=value123\n")?;
+        let import = ImportFile::open(&path, true)?;
+        fs::write(&path, b"KEY=tampered\n")?;
+        assert!(import.shred().is_err());
+
+        #[cfg(unix)]
+        {
+            let linked = dir.path().join(".env.hardlink");
+            fs::hard_link(&path, &linked)?;
+            assert!(ImportFile::open(&path, true).is_err());
+        }
+        Ok(())
+    }
+}

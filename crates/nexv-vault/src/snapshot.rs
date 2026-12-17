@@ -283,3 +283,90 @@ impl Snapshot {
         Ok(next)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn test_identity() -> Result<Identity> {
+        Identity::from_seed(&generate_key()?)
+    }
+
+    fn test_scope() -> Scope {
+        Scope {
+            project_id: "a".repeat(64),
+            environment: "dev".into(),
+        }
+    }
+
+    #[test]
+    fn aad_prevents_ciphertext_swapping_and_case_collisions() -> Result<()> {
+        let owner = test_identity()?;
+        let mut snap = Snapshot::create(test_scope(), owner.public())?;
+        let dek = snap.unlock(&owner, 100)?;
+        snap.put(&dek, "FIRST_KEY", b"value-one")?;
+        snap.put(&dek, "SECOND_KEY", b"value-two")?;
+        assert!(snap.put(&dek, "first_key", b"collision").is_err());
+
+        let first_item = snap.items.get("FIRST_KEY").unwrap().clone();
+        snap.items.insert("SECOND_KEY".into(), first_item);
+        assert!(snap.read(&dek, "SECOND_KEY").is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn grant_revoke_rotates_dek_and_rejects_expired_machine() -> Result<()> {
+        let owner = test_identity()?;
+        let alice = test_identity()?;
+        let ci = test_identity()?;
+        let mut snap = Snapshot::create(test_scope(), owner.public())?;
+        let old_dek = snap.unlock(&owner, 100)?;
+        snap.put(&old_dek, "SECRET", b"before-revoke")?;
+        snap.grant(&old_dek, "alice", alice.public(), Role::Viewer, None)?;
+        snap.grant(&old_dek, "ci", ci.public(), Role::Injector, Some(200))?;
+
+        assert!(snap.unlock(&ci, 199).is_ok());
+        assert!(snap.unlock(&ci, 200).is_err());
+        assert!(
+            snap.grant(
+                &old_dek,
+                "bad_ci",
+                test_identity()?.public(),
+                Role::Viewer,
+                Some(300)
+            )
+            .is_err()
+        );
+
+        let rotated = snap.revoke(&old_dek, "alice")?;
+        assert_eq!(rotated.epoch, 2);
+        assert!(rotated.unlock(&alice, 100).is_err());
+        assert!(rotated.read(&old_dek, "SECRET").is_err());
+        let new_dek = rotated.unlock(&owner, 100)?;
+        assert_eq!(rotated.read(&new_dek, "SECRET")?.expose(), b"before-revoke");
+        Ok(())
+    }
+
+    #[test]
+    fn validate_rejects_tampered_nonces_versions_and_adminless_snapshots() -> Result<()> {
+        let owner = test_identity()?;
+        let mut snap = Snapshot::create(test_scope(), owner.public())?;
+        let dek = snap.unlock(&owner, 100)?;
+        snap.put(&dek, "A", b"111111")?;
+        snap.put(&dek, "B", b"222222")?;
+
+        let mut dup_nonce = snap.clone();
+        dup_nonce.items.get_mut("B").unwrap().sealed.nonce =
+            dup_nonce.items.get("A").unwrap().sealed.nonce;
+        assert!(dup_nonce.validate().is_err());
+
+        let mut rollback = snap.clone();
+        rollback.counter = 1;
+        assert!(rollback.validate().is_err());
+
+        let mut no_admin = snap;
+        no_admin.members.get_mut("owner").unwrap().role = Role::Viewer;
+        assert!(no_admin.validate().is_err());
+        Ok(())
+    }
+}

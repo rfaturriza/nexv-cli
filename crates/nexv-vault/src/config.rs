@@ -145,3 +145,67 @@ impl Config {
         })
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use nexv_crypto::{Identity, generate_key};
+
+    fn sample_owner() -> Result<PublicDevice> {
+        Ok(Identity::from_seed(&generate_key()?)?.public())
+    }
+
+    #[test]
+    fn variable_and_environment_validation() {
+        for valid in ["API_KEY", "_PRIVATE", "a1_b2"] {
+            assert!(validate_name(valid).is_ok(), "{valid}");
+        }
+        let long = "A".repeat(129);
+        for invalid in [
+            "",
+            "1START",
+            "BAD-KEY",
+            "NEXV_TOKEN",
+            "nexv_lower",
+            long.as_str(),
+        ] {
+            assert!(validate_name(invalid).is_err(), "{invalid}");
+        }
+
+        for valid in ["dev", "prod-1", "stage_eu"] {
+            assert!(validate_env(valid).is_ok(), "{valid}");
+        }
+        let long_env = "a".repeat(65);
+        for invalid in ["", "../prod", "prod/1", "bad space", long_env.as_str()] {
+            assert!(validate_env(invalid).is_err(), "{invalid}");
+        }
+    }
+
+    #[test]
+    fn config_parse_validate_and_save_noclobber() -> Result<()> {
+        let owner = sample_owner()?;
+        let mut cfg = Config::new(owner)?;
+        cfg.required
+            .insert("dev".into(), BTreeSet::from(["API_KEY".into()]));
+        let raw = toml::to_string_pretty(&cfg)?;
+        let parsed = Config::parse(raw.as_bytes())?;
+        assert_eq!(parsed, cfg);
+
+        let extra = format!("{raw}\nextra = \"nope\"\n");
+        assert!(Config::parse(extra.as_bytes()).is_err());
+
+        let mut bad_id = cfg.clone();
+        bad_id.project_id = "0".repeat(64);
+        assert!(bad_id.validate().is_err());
+
+        let mut bad_fmt = cfg.clone();
+        bad_fmt.format = 2;
+        assert!(bad_fmt.validate().is_err());
+
+        let dir = tempfile::tempdir()?;
+        cfg.save(dir.path(), true)?;
+        assert!(cfg.save(dir.path(), true).is_err());
+        assert_eq!(Config::read(dir.path())?, cfg);
+        Ok(())
+    }
+}

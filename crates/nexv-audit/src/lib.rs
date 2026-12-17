@@ -239,3 +239,151 @@ fn verify_row(
         signature,
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use nexv_crypto::generate_key;
+
+    fn test_scope() -> Scope {
+        Scope {
+            project_id: "a".repeat(64),
+            environment: "prod".into(),
+        }
+    }
+
+    #[test]
+    fn append_verify_and_triggers_enforce_append_only_chain() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let data = temp.path().join("private");
+        storage::private_dir(&data)?;
+        let id = Identity::from_seed(&generate_key()?)?;
+        let mut audit = Audit::open(&data, &id, true)?;
+        let scope = test_scope();
+
+        let mut e1 = Event::new(&scope, "set", "human", id.public())?;
+        e1.variables = vec!["DB_URL".into()];
+        audit.append(&id, &e1)?;
+
+        let mut e2 = Event::new(&scope, "run", "ai_agent", id.public())?;
+        e2.variables = vec!["DB_URL".into()];
+        e2.executable = Some("cargo".into());
+        audit.append(&id, &e2)?;
+
+        let records = audit.verify()?;
+        assert_eq!(records.len(), 2);
+        assert_eq!(records[0].position, 1);
+        assert_eq!(records[1].prev_hash, records[0].entry_hash);
+
+        assert!(
+            audit
+                .db
+                .execute(
+                    "UPDATE audit_events SET payload=payload WHERE position=1",
+                    []
+                )
+                .is_err()
+        );
+        assert!(
+            audit
+                .db
+                .execute("DELETE FROM audit_events WHERE position=2", [])
+                .is_err()
+        );
+
+        let wrong = Identity::from_seed(&generate_key()?)?;
+        assert!(audit.append(&wrong, &e1).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn one_bit_tamper_and_truncation_detected_with_row_context() -> Result<()> {
+        for column in ["payload", "prev_hash", "entry_hash", "signature"] {
+            let temp = tempfile::tempdir()?;
+            let data = temp.path().join("private");
+            storage::private_dir(&data)?;
+            let id = Identity::from_seed(&generate_key()?)?;
+            let mut audit = Audit::open(&data, &id, true)?;
+            let scope = test_scope();
+            audit.append(&id, &Event::new(&scope, "init", "human", id.public())?)?;
+            audit.append(&id, &Event::new(&scope, "run", "human", id.public())?)?;
+
+            audit.db.execute("DROP TRIGGER reject_update", [])?;
+            match column {
+                "payload" => {
+                    let mut payload: Vec<u8> = audit.db.query_row(
+                        "SELECT payload FROM audit_events WHERE position=2",
+                        [],
+                        |r| r.get(0),
+                    )?;
+                    // Flip 1 bit in the operation string inside canonical JSON payload.
+                    let idx = payload
+                        .windows(3)
+                        .position(|w| w == b"run")
+                        .expect("operation in payload");
+                    payload[idx] ^= 1;
+                    audit.db.execute(
+                        "UPDATE audit_events SET payload=?1 WHERE position=2",
+                        [payload],
+                    )?;
+                }
+                "prev_hash" | "entry_hash" => {
+                    let sql = format!("SELECT {column} FROM audit_events WHERE position=2");
+                    let mut blob: Vec<u8> = audit.db.query_row(&sql, [], |r| r.get(0))?;
+                    blob[0] ^= 1;
+                    let update = format!("UPDATE audit_events SET {column}=?1 WHERE position=2");
+                    audit.db.execute(&update, [blob])?;
+                }
+                "signature" => {
+                    let sig: String = audit.db.query_row(
+                        "SELECT signature FROM audit_events WHERE position=2",
+                        [],
+                        |r| r.get(0),
+                    )?;
+                    let mut raw = hex::decode(&sig)?;
+                    raw[0] ^= 1;
+                    audit.db.execute(
+                        "UPDATE audit_events SET signature=?1 WHERE position=2",
+                        [hex::encode(raw)],
+                    )?;
+                }
+                _ => unreachable!(),
+            }
+
+            let err = format!("{:#}", audit.verify().unwrap_err());
+            assert!(err.contains("row 2"), "column {column}: {err}");
+        }
+
+        // Checkpoint digest 1-bit tamper + row truncation checks
+        let temp = tempfile::tempdir()?;
+        let data = temp.path().join("private");
+        storage::private_dir(&data)?;
+        let id = Identity::from_seed(&generate_key()?)?;
+        let mut audit = Audit::open(&data, &id, true)?;
+        let scope = test_scope();
+        audit.append(&id, &Event::new(&scope, "init", "human", id.public())?)?;
+        audit.append(&id, &Event::new(&scope, "run", "human", id.public())?)?;
+
+        let mut cp_digest: Vec<u8> =
+            audit
+                .db
+                .query_row("SELECT digest FROM checkpoint WHERE id=1", [], |r| r.get(0))?;
+        cp_digest[0] ^= 1;
+        audit
+            .db
+            .execute("UPDATE checkpoint SET digest=?1 WHERE id=1", [&cp_digest])?;
+        assert!(audit.verify().is_err());
+
+        cp_digest[0] ^= 1;
+        audit
+            .db
+            .execute("UPDATE checkpoint SET digest=?1 WHERE id=1", [&cp_digest])?;
+        audit.db.execute("DROP TRIGGER reject_delete", [])?;
+        audit
+            .db
+            .execute("DELETE FROM audit_events WHERE position=2", [])?;
+        let err = format!("{:#}", audit.verify().unwrap_err());
+        assert!(err.contains("truncation") || err.contains("row 2"), "{err}");
+        Ok(())
+    }
+}

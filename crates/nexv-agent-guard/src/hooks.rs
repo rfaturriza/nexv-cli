@@ -230,3 +230,101 @@ pub fn respond(client: &str, post: bool, input: impl Read, mut output: impl Writ
     writeln!(output, "{result}")?;
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn install_writes_all_clients_idempotently_and_preserves_existing() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let claude_dir = dir.path().join(".claude");
+        fs::create_dir(&claude_dir)?;
+        fs::write(
+            claude_dir.join("settings.json"),
+            br#"{"theme":"dark","permissions":{"deny":["Read(./secrets.txt)"]}}"#,
+        )?;
+
+        install(dir.path())?;
+        let first_claude = fs::read_to_string(claude_dir.join("settings.json"))?;
+        install(dir.path())?;
+        let second_claude = fs::read_to_string(claude_dir.join("settings.json"))?;
+        assert_eq!(first_claude, second_claude);
+
+        let parsed: Value = serde_json::from_str(&second_claude)?;
+        assert_eq!(parsed["theme"], "dark");
+        let deny = parsed["permissions"]["deny"].as_array().unwrap();
+        assert!(deny.contains(&json!("Read(./secrets.txt)")));
+        assert!(deny.contains(&json!("Read(./.env)")));
+
+        for (_, folder, file) in CLIENTS {
+            assert!(dir.path().join(folder).join(file).is_file());
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn install_rejects_symlinks_and_malformed_json() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let codex = dir.path().join(".codex");
+        fs::create_dir(&codex)?;
+        fs::write(codex.join("hooks.json"), b"{not json")?;
+        assert!(install(dir.path()).is_err());
+
+        #[cfg(unix)]
+        {
+            let link_dir = tempfile::tempdir()?;
+            let real = link_dir.path().join("real");
+            fs::create_dir(&real)?;
+            std::os::unix::fs::symlink(&real, link_dir.path().join(".claude"))?;
+            assert!(install(link_dir.path()).is_err());
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn respond_enforces_client_hook_contracts() -> Result<()> {
+        let blocked_inputs = [
+            br#"{"tool_input":{"command":"cat .env"}}"#.as_slice(),
+            br#"{"tool_input":{"command":"printenv"}}"#.as_slice(),
+            br#"{"tool_input":{"command":"python -c 'import os; print(os.environ)'"}}"#.as_slice(),
+            br#"{"tool_input":{"command":"node -e 'console.log(process.env)'"}}"#.as_slice(),
+            br#"{"tool_input":{"command":"echo $API_KEY"}}"#.as_slice(),
+            br#"{"tool_input":{"command":"nexv get API_KEY"}}"#.as_slice(),
+            br#"{"tool_input":{"file_path":"nexv.toml"}}"#.as_slice(),
+            br#"{"tool_input":{}}"#.as_slice(),
+            b"malformed".as_slice(),
+        ];
+
+        for payload in blocked_inputs {
+            for client in ["claude", "codex", "cursor", "antigravity"] {
+                let mut out = Vec::new();
+                respond(client, false, payload, &mut out)?;
+                let val: Value = serde_json::from_slice(&out)?;
+                match client {
+                    "cursor" => assert_eq!(val["permission"], "deny"),
+                    "antigravity" => assert_eq!(val["decision"], "deny"),
+                    _ => assert_eq!(val["hookSpecificOutput"]["permissionDecision"], "deny"),
+                }
+            }
+            let mut post_out = Vec::new();
+            respond("claude", true, payload, &mut post_out)?;
+            let val: Value = serde_json::from_slice(&post_out)?;
+            assert_eq!(val["decision"], "block");
+        }
+
+        let safe = br#"{"tool_input":{"command":"nexv run -- cargo test"}}"#;
+        for client in ["claude", "codex", "cursor", "antigravity"] {
+            let mut out = Vec::new();
+            respond(client, false, safe.as_slice(), &mut out)?;
+            let val: Value = serde_json::from_slice(&out)?;
+            if client == "cursor" {
+                assert_eq!(val["permission"], "allow");
+            } else {
+                assert_eq!(val, json!({}));
+            }
+        }
+        assert!(respond("unknown", false, safe.as_slice(), Vec::new()).is_err());
+        Ok(())
+    }
+}

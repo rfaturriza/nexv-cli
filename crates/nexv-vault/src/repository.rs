@@ -129,3 +129,49 @@ impl Repository {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use nexv_crypto::generate_key;
+
+    #[test]
+    fn cas_generation_conflict_and_signature_tamper_detection() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let dir = temp.path().join("private");
+        storage::private_dir(&dir)?;
+        let repo = Repository::open(&dir)?;
+        let id = Identity::from_seed(&generate_key()?)?;
+        let scope = Scope {
+            project_id: "b".repeat(64),
+            environment: "dev".into(),
+        };
+        let state = Snapshot::create(scope.clone(), id.public())?;
+        let mut first = Cache::new(state, &dir);
+        repo.save(&mut first, &id)?;
+        let mut outdated = first.clone();
+        outdated.generation = 1;
+
+        let dek = first.state.unlock(&id, 100)?;
+        first.state.put(&dek, "TOKEN", b"fresh-secret")?;
+        repo.save(&mut first, &id)?;
+        assert!(repo.save(&mut outdated, &id).is_err());
+
+        let loaded = repo.load(&scope, &id)?.expect("saved cache");
+        assert_eq!(loaded.state, first.state);
+
+        let wrong_scope = Scope {
+            project_id: "c".repeat(64),
+            environment: "dev".into(),
+        };
+        assert!(repo.load(&wrong_scope, &id)?.is_none());
+
+        let db = storage::database(&dir.join("vault.sqlite"))?;
+        db.execute(
+            "UPDATE environments SET signature = '00' || substr(signature, 3)",
+            [],
+        )?;
+        assert!(repo.load(&scope, &id).is_err());
+        Ok(())
+    }
+}
