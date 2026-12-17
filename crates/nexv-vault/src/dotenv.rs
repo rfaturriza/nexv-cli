@@ -222,14 +222,26 @@ mod tests {
         let path = dir.path().join(".env");
         fs::write(&path, b"KEY=value123\n")?;
         let import = ImportFile::open(&path, true)?;
-        fs::write(&path, b"KEY=tampered\n")?;
-        assert!(import.shred().is_err());
 
         #[cfg(unix)]
         {
+            fs::write(&path, b"KEY=tampered\n")?;
+            assert!(import.shred().is_err());
+
             let linked = dir.path().join(".env.hardlink");
             fs::hard_link(&path, &linked)?;
             assert!(ImportFile::open(&path, true).is_err());
+        }
+
+        #[cfg(windows)]
+        {
+            // Windows File::try_lock() enforces mandatory locking against concurrent writes.
+            assert!(fs::write(&path, b"KEY=tampered\n").is_err());
+            drop(import);
+
+            let unlocked = ImportFile::open(&path, false)?;
+            fs::write(&path, b"KEY=tampered\n")?;
+            assert!(unlocked.shred().is_err());
         }
         Ok(())
     }
