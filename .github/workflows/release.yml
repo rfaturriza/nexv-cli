@@ -91,16 +91,19 @@ jobs:
           - runner: ubuntu-latest
             target: x86_64-unknown-linux-musl
             nfpm_arch: amd64
+            nfpm_dl_arch: x86_64
           - runner: ubuntu-24.04-arm
             target: aarch64-unknown-linux-musl
             nfpm_arch: arm64
+            nfpm_dl_arch: arm64
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v4
       - name: Install musl toolchain & nFPM
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends musl-tools pkg-config
+          sudo apt-get install -y --no-install-recommends musl-tools pkg-config cmake
+          curl -fsSL "https://github.com/goreleaser/nfpm/releases/download/v2.49.2/nfpm_2.49.2_Linux_${{ matrix.nfpm_dl_arch }}.tar.gz" | sudo tar -xz -C /usr/local/bin nfpm
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: ${{ matrix.target }}
@@ -115,23 +118,12 @@ jobs:
           cp "target/${{ matrix.target }}/release/nexv" dist/bin/nexv
           tar -C dist/bin -czf "nexv-${{ needs.meta.outputs.tag }}-${{ matrix.target }}.tar.gz" nexv
       - name: Package .deb and .rpm via nFPM
-        uses: goreleaser/nfpm-action@v6
         env:
           VERSION: ${{ needs.meta.outputs.version }}
           ARCH: ${{ matrix.nfpm_arch }}
-        with:
-          config: packaging/nfpm.yaml
-          packager: deb
-          target: nexv_${{ needs.meta.outputs.version }}_${{ matrix.nfpm_arch }}.deb
-      - name: Package .rpm via nFPM
-        uses: goreleaser/nfpm-action@v6
-        env:
-          VERSION: ${{ needs.meta.outputs.version }}
-          ARCH: ${{ matrix.nfpm_arch }}
-        with:
-          config: packaging/nfpm.yaml
-          packager: rpm
-          target: nexv-${{ needs.meta.outputs.version }}-1.${{ matrix.nfpm_arch }}.rpm
+        run: |
+          nfpm pkg --config packaging/nfpm.yaml --packager deb --target "nexv_${VERSION}_${ARCH}.deb"
+          nfpm pkg --config packaging/nfpm.yaml --packager rpm --target "nexv-${VERSION}-1.${ARCH}.rpm"
       - uses: actions/upload-artifact@v4
         with:
           name: release-linux-${{ matrix.nfpm_arch }}

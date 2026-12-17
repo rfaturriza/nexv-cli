@@ -7,3 +7,7 @@
 *.sqlite*
 *.nexv-recovery
 /dist/
+blueprint.md
+brainstorming.md
+tech-spec.md
+/ralph/

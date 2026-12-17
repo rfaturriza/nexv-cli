@@ -1,0 +1,108 @@
+# NEXV CLI
+
+> 🌐 **Idiomas**: [English](../../README.md) | [Bahasa Indonesia](README.id.md) | [简体中文](README.zh-CN.md) | **Español** | [日本語](README.ja.md) | [한국어](README.ko.md) | [Français](README.fr.md) | [Deutsch](README.de.md) | [Português (BR)](README.pt-BR.md) | [हिन्दी](README.hi.md) | [العربية](README.ar.md)
+
+Gestor de secretos en un único binario y cortafuegos de credenciales para agentes de programación con IA, escrito en Rust. NEXV sustituye los archivos `.env` en texto plano por inyección en memoria en tiempo de ejecución, custodia en el llavero del sistema operativo, páginas de memoria bloqueadas (`mlock` / `VirtualLock` + `zeroize`), redacción en streaming, auditoría local a prueba de manipulaciones y sincronización zero-knowledge.
+
+---
+
+## Arquitectura de Seguridad
+
+```mermaid
+flowchart LR
+    Keyring["OS Keyring / Argon2id Headless"] -->|Semilla 32B| Identity["Identidad Ed25519 + X25519"]
+    Identity -->|Desempaquetado HPKE| DEK["DEK de Entorno 256-bit"]
+    Vault["Bóveda SQLite (WAL, 0600)"] -->|AES-256-GCM + AAD| DEK
+    DEK -->|LockedBuffer| Runner["Supervisor nexv run"]
+    Audit["Registro de Auditoría BLAKE3 + Ed25519"] -->|Commit Obligatorio Previo| Runner
+    Runner -->|stdout/stderr Redactado| Terminal["Desarrollador / Agente IA"]
+    Identity -->|Delta Cifrado + JWT OIDC| Relay["Relay Zero-Knowledge nexv serve"]
+```
+
+## Garantías de Seguridad
+
+- **Cero `.env` en texto plano en el repositorio**: Solo `nexv.toml` (identificador del proyecto y esquema de nombres requeridos) permanece en el proyecto. Las bóvedas y auditorías residen fuera en un directorio `0700` (`NEXV_HOME` o datos locales del SO).
+- **Memoria protegida (`LockedBuffer`)**: Claves y secretos viven en páginas anónimas bloqueadas contra intercambio a disco (`mlock` / `VirtualLock`) y se sobrescriben con ceros (`zeroize`) al salir de ámbito. Se desactivan los volcados de memoria (`RLIMIT_CORE = 0`, `PR_SET_DUMPABLE = 0` en Linux y `PT_DENY_ATTACH` en binarios release de macOS).
+- **Cortafuegos para Agentes de IA**: La inspección del árbol de procesos y marcadores detecta sesiones de Claude Code, Codex CLI, Cursor, Windsurf, Antigravity y ejecutores MCP, bloqueando comandos de lectura directa (`nexv get`, `nexv recovery`, `nexv revoke`) y restringiendo `nexv run` a comandos aprobados explícitamente con `nexv agent allow -- <cmd>`.
+- **Redacción en streaming entre fronteras de chunk**: Un autómata DFA `aho-corasick` (`prefilter(false)`) con ventana deslizante censura secretos (`>= 6` bytes) en formato original, Base64 estándar/URL-safe (con y sin relleno) y codificación porcentual URL como `<redacted:NOMBRE_CLAVE>`, incluso divididos en lecturas de 1 byte.
+- **Auditoría local verificable**: Cada acceso registra antes de descifrar una entrada encadenada con `BLAKE3` y firmada con `Ed25519` en `audit-<fingerprint>.sqlite`.
+- **Sincronización Zero-Knowledge y OIDC Policy Gate**: El relay `nexv serve` nunca ve DEKs ni secretos y verifica firmas JWT JWKS (`RS256`/`RS384`/`RS512`/`ES256`/`ES384` mediante `aws-lc-rs`) contra las políticas `iss`, `sub` y `aud` vinculadas al miembro CI.
+
+## Rendimiento Medido (`--release`)
+
+- **Binario único estático**: ~6,5 MiB (`6.810.272` bytes en macOS release).
+- **Rendimiento del redactor (20 secretos en stream de 32 MiB)**: `651,43–1.181,39 MB/s` (SLA `>= 500 MB/s`).
+- **Latencia media local de `nexv run` (20 ejecuciones)**: `4,28–4,70 ms` (SLA `< 10 ms`).
+
+---
+
+## Instalación
+
+### Homebrew (macOS & Linux)
+```sh
+brew install rfaturriza/tap/nexv
+```
+
+### Scoop y WinGet (Windows)
+```powershell
+scoop bucket add rfaturriza https://github.com/rfaturriza/scoop-bucket
+scoop install nexv
+# o
+winget install rfaturriza.nexv
+```
+
+### Debian / Ubuntu y RHEL / Fedora
+Descarga los paquetes `.deb` o `.rpm` en [GitHub Releases](https://github.com/rfaturriza/nexv-cli/releases).
+
+### GitHub Actions y Compilación desde Fuente
+```yaml
+- uses: rfaturriza/nexv-cli/actions/setup-nexv@v1
+```
+```sh
+cargo install --path crates/nexv-cli --locked
+```
+
+---
+
+## Inicio Rápido y Comandos Principales
+
+```sh
+nexv init                        # Inicializa identidad en llavero del SO y nexv.toml
+nexv import .env --shred         # Importa .env atómicamente, sobrescribe con ceros y borra origen
+nexv set API_KEY                 # Guarda un secreto sin historial de shell (o --stdin)
+nexv run -- cargo test           # Inyecta en memoria y redacta stdout/stderr
+nexv agent guard --install       # Instala hooks para Claude, Codex, Cursor y Antigravity
+nexv agent allow -- cargo test   # Aprueba un comando exacto para ejecución restringida
+nexv audit verify                # Verifica toda la cadena BLAKE3 + Ed25519
+nexv audit log --format jsonl    # Exporta en text, jsonl o sarif
+```
+
+| Grupo | Comandos |
+| --- | --- |
+| Identidad y Dispositivos | `nexv init`, `nexv device show`, `nexv device pair`, `nexv recovery generate/restore` |
+| Secretos | `nexv set`, `nexv get`, `nexv list`, `nexv rm`, `nexv import --shred` |
+| Ejecución y Agentes | `nexv run -- <cmd>`, `nexv agent guard --install`, `nexv agent allow/deny` |
+| Equipo y Sincronización | `nexv sync [--accept-remote]`, `nexv grant`, `nexv revoke`, `nexv members`, `nexv machine issue` |
+| Relay y Servidor Linux | `nexv serve --data <dir>`, Linux `nexv unlock --ttl <seg>` / `nexv lock` |
+
+## CI/CD con OIDC Zero-Knowledge
+
+```sh
+nexv --env prod --url https://relay.example.com machine issue gh-prod \
+  --ttl 3600 \
+  --oidc-issuer https://token.actions.githubusercontent.com \
+  --oidc-subject "repo:rfaturriza/nexv-cli:environment:prod" \
+  --oidc-audience "https://relay.example.com" | gh secret set NEXV_MACHINE --env prod
+```
+
+También compatible con HashiCorp Vault (`NEXV_OIDC_VAULT_URL`), GitLab CI / Kubernetes (`NEXV_OIDC_TOKEN` / `NEXV_OIDC_TOKEN_FILE`), [`Dockerfile`](../../Dockerfile), [`deploy/nexv-relay.service`](../../deploy/nexv-relay.service) y [`deploy/Caddyfile.example`](../../deploy/Caddyfile.example).
+
+## Notas y Documentación Técnica
+
+- Los secretos menores de `6` bytes no se redactan para evitar falsos positivos (se emite aviso por `stderr` al guardarlos).
+- En sistemas Copy-on-Write (APFS/ZFS/Btrfs) o SSD, los bloques anteriores al `--shred` pueden persistir en instantáneas.
+- Documentación completa en inglés: [`CLI-REFERENCE.md`](../CLI-REFERENCE.md), [`DEPLOYMENT-AND-CICD.md`](../DEPLOYMENT-AND-CICD.md), [`SECURITY-WHITEPAPER.md`](../SECURITY-WHITEPAPER.md) y [`SECURITY.md`](../../SECURITY.md).
+
+## Licencia
+
+Doble licencia [`MIT`](../../LICENSE-MIT) o [`Apache-2.0`](../../LICENSE-APACHE).

@@ -10,7 +10,6 @@ use nexv_vault::{
     Cache, Config, ImportFile, MAX_VALUE, Role, Snapshot, command_digest, validate_name,
 };
 use std::{
-    fs::File,
     io::{self, Write},
     path::Path,
 };
@@ -29,7 +28,7 @@ fn warn_short_secret(name: &str, value: &[u8]) {
 }
 
 impl Session {
-    pub fn project(mut self, action: Action, guard: File) -> Result<i32> {
+    pub fn project(mut self, action: Action, guard: nexv_vault::storage::LockGuard) -> Result<i32> {
         if matches!(action, Action::Init) {
             self.init()?;
             return Ok(0);

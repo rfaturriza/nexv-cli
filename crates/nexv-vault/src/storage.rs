@@ -188,13 +188,21 @@ pub fn database(path: &Path) -> Result<Connection> {
     Ok(conn)
 }
 
+pub struct LockGuard(File);
+
+impl Drop for LockGuard {
+    fn drop(&mut self) {
+        let _ = self.0.unlock();
+    }
+}
+
 /// # Errors
 /// A lock serializes read-modify-write sequences across processes.
-pub fn exclusive_lock(path: &Path) -> Result<File> {
+pub fn exclusive_lock(path: &Path) -> Result<LockGuard> {
     let file = private_file(path)?;
     loop {
         match file.try_lock() {
-            Ok(()) => return Ok(file),
+            Ok(()) => return Ok(LockGuard(file)),
             Err(std::fs::TryLockError::WouldBlock) => {
                 return Err(anyhow!(
                     "NEXV is busy, retry when the other command completes"

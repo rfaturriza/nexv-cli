@@ -1,0 +1,163 @@
+# NEXV CLI Reference
+
+> 🌐 Available languages: [English](CLI-REFERENCE.md) • [Main README](../README.md) • [Bahasa Indonesia](i18n/README.id.md) • [简体中文](i18n/README.zh-CN.md) • [Español](i18n/README.es.md) • [日本語](i18n/README.ja.md) • [한국어](i18n/README.ko.md) • [Français](i18n/README.fr.md) • [Deutsch](i18n/README.de.md) • [Português (BR)](i18n/README.pt-BR.md) • [हिन्दी](i18n/README.hi.md) • [العربية](i18n/README.ar.md)
+
+Complete command-line, environment variable, exit code, and storage layout reference for `nexv`.
+
+---
+
+## Global Options
+
+Global flags apply before or after subcommands:
+
+| Flag | Default | Description |
+| --- | --- | --- |
+| `--env <ENV>` | `dev` | Target environment (`1..=64` ASCII alphanumeric, `_`, `-`). |
+| `--url <URL>` | `NEXV_SYNC_URL` | Relay HTTPS origin (or numeric loopback `http://127.0.0.1:<port>` / `http://[::1]:<port>`). |
+| `--headless` | `false` | Create/open a passphrase-encrypted `device.json` instead of the OS keyring. |
+| `--passphrase-stdin` | `false` | Read the headless device passphrase from the first line of `stdin`. |
+| `-h`, `--help` | — | Print help information. |
+| `-V`, `--version` | — | Print version (`nexv 1.0.0`). |
+
+---
+
+## Command Surface
+
+### Initialization & Device Identity
+
+#### `nexv init`
+Initializes a device identity (OS keyring or `--headless`) if none exists, creates `nexv.toml` (or registers a new `--env` on an existing project owned by the active device), and initializes the encrypted local environment in `vault.sqlite`.
+
+#### `nexv device show`
+Prints the 64-character hex BLAKE3 device fingerprint derived from the device's Ed25519 + X25519 public keys. Allowed in restricted AI-agent sessions.
+
+#### `nexv device pair [<CODE> --fingerprint <FP> [--name <NAME>]]`
+- Without `<CODE>`: generates and publishes a 10-minute single-use pairing code to the configured relay and prints the code plus local device fingerprint.
+- With `<CODE> --fingerprint <FP>`: called by an admin device to verify and authorize a second admin device (`--name` defaults to `device-<first-12-hex>`).
+
+---
+
+### Secret Management
+
+Limits enforced across `set`, `import`, and `Snapshot`:
+- Variable names: `1..=128` ASCII alphanumeric or `_`, cannot start with a digit, case-insensitive unique per environment, cannot start with `NEXV_` (reserved).
+- Max variables per environment: `256`.
+- Max single value: `64 KiB` (`65,536` bytes), valid UTF-8 with no NUL bytes.
+- Max total plaintext size per environment: `256 KiB` (`262,144` bytes).
+
+#### `nexv set <NAME> [--stdin]`
+Stores or updates `<NAME>` in the current `--env`. Prompts securely via controlling TTY by default, or reads one line (stripping trailing `\r\n` / `\n`) with `--stdin` to avoid shell history exposure. Emits a `stderr` warning if the value is shorter than `6` bytes (excluded from streaming redaction).
+
+#### `nexv get <NAME>`
+Decrypts `<NAME>` and writes its value followed by a newline to `stdout`. Requires `Admin` or `Viewer` role and is **blocked** in AI-agent sessions and for `Injector` roles.
+
+#### `nexv list`
+Prints variable names and version numbers (`<NAME>\tv<VERSION>`) without decrypting values. Allowed in AI-agent sessions.
+
+#### `nexv rm <NAME>`
+Removes `<NAME>` from the local encrypted snapshot and updates `nexv.toml`.
+
+#### `nexv import [FILE] [--shred] [--replace]`
+Imports literal UTF-8 dotenv assignments from `FILE` (defaults to `.env`) into the active `--env`.
+- Supports `export KEY=VAL`, single quotes, double quotes (`\n`, `\r`, `\t`, `\"`, `\\`, `\$`), inline `#` comments, and UTF-8 BOM. Rejects shell interpolation, NUL bytes, and case-insensitive duplicates atomically before any vault change.
+- `--replace`: permits overwriting existing keys.
+- `--shred`: exclusively locks the source file, rejects hard links/symlinks, commits the vault + `nexv.toml` first, verifies the source BLAKE3 hash hasn't changed, overwrites with zeros + `fsync`, and unlinks `FILE`.
+
+---
+
+### Runtime Execution & AI-Agent Firewall
+
+#### `nexv run -- <COMMAND...>`
+1. Commits a write-ahead audit event (`actor_type = human | ai_agent | machine`) before unlocking secrets.
+2. If running as an AI agent or `Injector` role, verifies the command is NOT an unsafe shell/dumper (`unsafe_command`) AND its exact `argv` BLAKE3 digest is in `Snapshot.allowed`.
+3. Checks every variable listed in `nexv.toml` `[required.<env>]` exists.
+4. Decrypts secrets into page-locked `LockedBuffer`s, strips private `NEXV_*` / CI tokens, injects secrets directly into the child's environment without a shell, drops parent secret buffers before `wait()`, forwards `SIGINT`/`SIGTERM`/`SIGHUP`, and redacts `stdout`/`stderr` in real time (`>= 6` byte secrets, Base64 standard/URL-safe, and percent-encoded variants).
+
+#### `nexv agent guard --install`
+Atomically merges fail-closed `PreToolUse`/`PostToolUse` hooks and deny rules into:
+- `.claude/settings.json` (Claude Code)
+- `.codex/hooks.json` (Codex CLI)
+- `.cursor/hooks.json` (Cursor)
+- `.agents/hooks.json` (Antigravity)
+
+Refuses symlinks and malformed JSON while preserving unrelated settings.
+
+#### `nexv agent allow -- <COMMAND...>` / `nexv agent deny -- <COMMAND...>`
+Adds or removes an exact `argv` digest (`BLAKE3("nexv/v1/run", argv)`) in the environment's signed allowlist. `agent allow` rejects shells (`sh`, `bash`, `zsh`, `fish`, `dash`, `csh`, `cmd`, `pwsh`, `powershell`), dumpers (`env`, `printenv`, `set`, `export`, `echo`, `nexv`), and eval flags (`-c`, `-e`, `-p`, `--eval`, `--print`, `-Command`).
+
+---
+
+### Audit Journal
+
+#### `nexv audit verify`
+Validates every row in `audit-<fingerprint>.sqlite` from genesis: canonical JSON round-trip, monotonic positions, `prev_hash` / `entry_hash` (`BLAKE3`), Ed25519 row signatures, and the signed high-water `checkpoint` row.
+
+#### `nexv audit log [FLAGS]`
+Verifies the full chain first, then filters and exports events:
+- `--project <ID>`, `--environment <ENV>`, `--actor <human|ai_agent|machine>`, `--variable <NAME>`
+- `--since <RFC3339>`, `--until <RFC3339>` (inclusive bounds)
+- `--format <text|jsonl|sarif>` (default `text`; `sarif` emits SARIF `2.1.0` JSON)
+
+---
+
+### Team Sync, RBAC & CI Machines
+
+#### `nexv sync [--accept-remote]`
+Pulls signed commits from `--url` / `NEXV_SYNC_URL`, verifies Ed25519 author signatures, commit hash chain, and DEK rotation rules locally, and pushes local dirty commits when no conflict exists. Use `--accept-remote` to discard unpushed local edits after inspecting remote conflicts.
+
+#### `nexv grant <MEMBER> --code <CODE> --fingerprint <FP> [--role <admin|viewer|injector>]`
+Redeems a peer's pairing code on the relay, verifies fingerprint match, wraps the environment DEK via HPKE for the peer's X25519 key, and publishes membership (default role: `injector`).
+
+#### `nexv revoke <MEMBER>`
+Removes `<MEMBER>`, bumps `epoch`, generates a fresh 256-bit DEK, re-wraps it only for remaining active members, re-encrypts all items locally, and pushes the rotation commit if `--url` is configured.
+
+#### `nexv members`
+Lists registered members, roles, and device fingerprints for the active `--env`.
+
+#### `nexv machine issue <NAME> [--ttl <SECS>] [--oidc-issuer <URL> --oidc-subject <SUB> --oidc-audience <AUD>]`
+Creates a short-lived `Role::Injector` seed (`ttl` `1..=86400`, default `900`), writes the 64-char hex seed to piped `stdout` (refuses interactive terminals), syncs the wrapped DEK to the relay, and optionally pins an HTTPS OIDC policy (`--oidc-issuer` without trailing `/`, `--oidc-subject`, `--oidc-audience`).
+
+---
+
+### Offline Recovery, Linux Headless Sessions & Relay
+
+#### `nexv recovery generate <FILE> [--stdin]` / `nexv recovery restore <FILE> [--stdin]`
+Generates or restores an offline Argon2id-encrypted recovery bundle (`>= 12`-byte passphrase). `restore` must target a directory without `nexv.toml` and generates a new `project_id`, fresh DEK, and clean ACLs.
+
+#### `nexv serve [FLAGS]`
+Runs the zero-knowledge sync relay HTTP server:
+- `--bind <ADDR>` (default `127.0.0.1:7474`)
+- `--data <DIR>` (required; stores `relay.sqlite` in `0700` dir)
+- `--allow-non-loopback` (required if `--bind` is not `127.0.0.1` / `::1`; terminate TLS upstream)
+- `--workers <N>` (default `4`, clamped `1..=64`)
+- `--rate-limit <RPM>` (default `120` requests/min per client IP; `0` disables)
+
+#### `nexv unlock [--ttl <SECS>]` / `nexv lock` *(Linux only)*
+Caches an ephemeral wrapping key in the Linux kernel session keyring (`linux-keyutils`) for `1..=3600` seconds (default `300`) so headless SSH sessions don't reprompt on every command, or revokes it immediately with `nexv lock`.
+
+---
+
+## Environment Variables
+
+| Variable | Purpose |
+| --- | --- |
+| `NEXV_HOME` | Override private storage directory (must be absolute, enforced mode `0700` / owner ACL). |
+| `NEXV_SYNC_URL` | Default relay HTTPS URL when `--url` is omitted. |
+| `NEXV_MACHINE` | 64-char hex seed for ephemeral CI machine identity (stripped from child envs). |
+| `NEXV_OIDC_TOKEN` | Direct OIDC JWT string for Zero-Knowledge OIDC Policy Gate. |
+| `NEXV_OIDC_TOKEN_FILE` | Path to projected OIDC JWT file (e.g., Kubernetes / GitLab CI). |
+| `NEXV_OIDC_AUDIENCE` | Audience requested from GitHub Actions (`ACTIONS_ID_TOKEN_REQUEST_URL`). |
+| `NEXV_OIDC_VAULT_URL` | HashiCorp Vault origin when bootstrapping `nexv_machine` via `/v1/auth/jwt/login`. |
+| `NEXV_OIDC_ROLE` | HashiCorp Vault JWT role name. |
+| `NEXV_OIDC_PATH` | HashiCorp Vault KV v2 path (alphanumeric, `_`, `-`, `/`) holding `nexv_machine`. |
+| `NEXV_AGENT` | Explicit marker forcing restricted AI-agent mode (additive with parent PID inspection). |
+
+In addition to all `NEXV_*` variables, `nexv run` strips `ACTIONS_ID_TOKEN_REQUEST_TOKEN`, `ACTIONS_ID_TOKEN_REQUEST_URL`, `CI_JOB_JWT`, `CI_JOB_JWT_V2`, and `VAULT_TOKEN` before spawning child processes.
+
+---
+
+## Exit Codes & Disk Layout
+
+- **Exit codes**: `0` on success, `1` on CLI/security/crypto failure, or the exact child exit code (`128 + signal` when terminated by a Unix signal) from `nexv run`.
+- **Project directory**: `nexv.toml` (project ID, nonce, owner public keys, required variable names per environment), optional `.claude/settings.json`, `.codex/hooks.json`, `.cursor/hooks.json`, `.agents/hooks.json`.
+- **Private directory (`NEXV_HOME`)**: `device.json`, `vault.sqlite`, `audit-<fingerprint>.sqlite`, `operation.lock`, `device.lock`, and Linux `session.json`.
