@@ -20,6 +20,7 @@ toml.workspace = true
 zeroize.workspace = true
 directories = "6"
 same-file = "1"
+url = "2"
 
 [lints]
 workspace = true

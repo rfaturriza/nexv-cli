@@ -122,7 +122,10 @@ impl Delta {
             );
             let removed = old.members.iter().any(|(name, m)| {
                 state.members.get(name).is_none_or(|n| {
-                    n.device != m.device || n.role != m.role || n.expires != m.expires
+                    n.device != m.device
+                        || n.role != m.role
+                        || n.expires != m.expires
+                        || n.oidc != m.oidc
                 })
             });
             if removed {
@@ -295,24 +298,49 @@ pub struct Packet {
     pub(crate) timestamp: i64,
     pub(crate) nonce: [u8; 16],
     pub(crate) request: Request,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) oidc_token: Option<String>,
     signature: String,
 }
 
 impl Packet {
     fn message(&self) -> Result<Vec<u8>> {
-        Ok(serde_json::to_vec(&(
-            "nexv/v1/request",
-            &self.project,
-            self.device,
-            self.timestamp,
-            self.nonce,
-            &self.request,
-        ))?)
+        if let Some(token) = &self.oidc_token {
+            Ok(serde_json::to_vec(&(
+                "nexv/v1/request",
+                &self.project,
+                self.device,
+                self.timestamp,
+                self.nonce,
+                &self.request,
+                token,
+            ))?)
+        } else {
+            Ok(serde_json::to_vec(&(
+                "nexv/v1/request",
+                &self.project,
+                self.device,
+                self.timestamp,
+                self.nonce,
+                &self.request,
+            ))?)
+        }
     }
+    #[cfg(test)]
     pub(crate) fn sign(
         project: &Project,
         id: &Identity,
         request: Request,
+        now: i64,
+    ) -> Result<Self> {
+        Self::sign_with_oidc(project, id, request, None, now)
+    }
+
+    pub(crate) fn sign_with_oidc(
+        project: &Project,
+        id: &Identity,
+        request: Request,
+        oidc_token: Option<String>,
         now: i64,
     ) -> Result<Self> {
         let mut packet = Self {
@@ -321,6 +349,7 @@ impl Packet {
             timestamp: now,
             nonce: random()?,
             request,
+            oidc_token,
             signature: String::new(),
         };
         packet.signature = id.sign(&packet.message()?)?;
@@ -331,6 +360,13 @@ impl Packet {
     pub fn decode(bytes: &[u8]) -> Result<Self> {
         ensure!(bytes.len() <= MAX_PACKET, "oversized packet");
         let value: Self = serde_json::from_slice(bytes)?;
+        ensure!(
+            value
+                .oidc_token
+                .as_deref()
+                .is_none_or(|token| !token.is_empty() && token.len() <= 16_384),
+            "invalid OIDC token"
+        );
         value.project.validate()?;
         value.device.verify(&value.message()?, &value.signature)?;
         Ok(value)

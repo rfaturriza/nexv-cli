@@ -134,6 +134,15 @@ pub enum Machine {
         name: String,
         #[arg(long, default_value_t = 900)]
         ttl: u32,
+        /// Pin an OIDC issuer URL (requires subject and audience)
+        #[arg(long, requires_all = ["oidc_subject", "oidc_audience"])]
+        oidc_issuer: Option<String>,
+        /// Pin the expected OIDC subject (sub) claim
+        #[arg(long, requires_all = ["oidc_issuer", "oidc_audience"])]
+        oidc_subject: Option<String>,
+        /// Pin the expected OIDC audience (aud) claim
+        #[arg(long, requires_all = ["oidc_issuer", "oidc_subject"])]
+        oidc_audience: Option<String>,
     },
 }
 

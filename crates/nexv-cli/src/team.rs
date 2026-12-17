@@ -5,18 +5,24 @@ use crate::{
 use anyhow::{Context, Result, bail, ensure};
 use nexv_crypto::{Identity, LockedBuffer, generate_key};
 use nexv_sync::{Client, Project, now};
-use nexv_vault::{Cache, Config, Role, validate_env};
+use nexv_vault::{Cache, Config, OidcPolicy, Role, validate_env};
 use std::io::{self, IsTerminal, Write};
 
 impl Session {
     pub fn client(&self, cfg: &Config) -> Result<Client<'_>> {
-        Client::new(
+        let oidc = if self.machine {
+            nexv_sync::machine::oidc_token()?
+        } else {
+            None
+        };
+        Ok(Client::new(
             self.url
                 .as_deref()
                 .context("provide --url or NEXV_SYNC_URL")?,
             Project::new(cfg, &self.env)?,
             &self.identity,
-        )
+        )?
+        .with_oidc_token(oidc))
     }
 
     pub fn sync(&mut self, cfg: &Config, local: Option<&Cache>, accept: bool) -> Result<Cache> {
@@ -82,31 +88,21 @@ impl Session {
                 let key = state.unlock(&self.identity, now()?)?;
                 *state = state.revoke(&key, &member)?;
             }
-            Action::Machine(Machine::Issue { name, ttl }) => {
-                ensure!(
-                    !io::stdout().is_terminal(),
-                    "pipe the one-time bootstrap directly into a secret store"
-                );
-                ensure!(
-                    (1..=86_400).contains(&ttl),
-                    "use a TTL between 1 and 86400 seconds"
-                );
-                ensure!(
-                    self.url.is_some(),
-                    "machine issuance requires a configured relay"
-                );
-                let seed = generate_key()?;
-                let device = Identity::from_seed(&seed)?.public();
-                self.record(&state.scope, "machine issue", vec![], None)?;
-                let key = state.unlock(&self.identity, now()?)?;
-                state.grant(
-                    &key,
+            Action::Machine(Machine::Issue {
+                name,
+                ttl,
+                oidc_issuer,
+                oidc_subject,
+                oidc_audience,
+            }) => {
+                bootstrap = Some(self.issue_machine(
+                    state,
                     &name,
-                    device,
-                    Role::Injector,
-                    Some(now()? + i64::from(ttl)),
-                )?;
-                bootstrap = Some(seed);
+                    ttl,
+                    oidc_issuer,
+                    oidc_subject,
+                    oidc_audience,
+                )?);
             }
             _ => bail!("invalid team command"),
         }
@@ -125,6 +121,53 @@ impl Session {
             writeln!(out)?;
         }
         Ok(())
+    }
+
+    fn issue_machine(
+        &mut self,
+        state: &mut nexv_vault::Snapshot,
+        name: &str,
+        ttl: u32,
+        oidc_issuer: Option<String>,
+        oidc_subject: Option<String>,
+        oidc_audience: Option<String>,
+    ) -> Result<LockedBuffer> {
+        ensure!(
+            !io::stdout().is_terminal(),
+            "pipe the one-time bootstrap directly into a secret store"
+        );
+        ensure!(
+            (1..=86_400).contains(&ttl),
+            "use a TTL between 1 and 86400 seconds"
+        );
+        ensure!(
+            self.url.is_some(),
+            "machine issuance requires a configured relay"
+        );
+        let oidc = match (oidc_issuer, oidc_subject, oidc_audience) {
+            (Some(issuer), Some(subject), Some(audience)) => Some(OidcPolicy {
+                issuer,
+                subject,
+                audience,
+            }),
+            (None, None, None) => None,
+            _ => {
+                bail!("provide --oidc-issuer, --oidc-subject, and --oidc-audience together")
+            }
+        };
+        let seed = generate_key()?;
+        let device = Identity::from_seed(&seed)?.public();
+        self.record(&state.scope, "machine issue", vec![], None)?;
+        let key = state.unlock(&self.identity, now()?)?;
+        state.grant_with_oidc(
+            &key,
+            name,
+            device,
+            Role::Injector,
+            Some(now()? + i64::from(ttl)),
+            oidc,
+        )?;
+        Ok(seed)
     }
 
     fn authorize(

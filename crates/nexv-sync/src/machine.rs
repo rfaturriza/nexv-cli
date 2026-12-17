@@ -167,7 +167,41 @@ pub fn identity() -> Result<Option<Identity>> {
     }
     ensure!(
         env::var_os("NEXV_OIDC_TOKEN").is_none() && env::var_os("NEXV_OIDC_TOKEN_FILE").is_none(),
-        "configure NEXV_OIDC_VAULT_URL"
+        "configure NEXV_OIDC_VAULT_URL or NEXV_MACHINE"
     );
     Ok(None)
+}
+
+fn validate_jwt_shape(raw: &[u8]) -> Result<&str> {
+    let token = std::str::from_utf8(raw)?.trim();
+    ensure!(
+        !token.is_empty()
+            && token.len() <= 16_384
+            && token.split('.').count() == 3
+            && token
+                .bytes()
+                .all(|c| c.is_ascii_alphanumeric() || b"-_.".contains(&c)),
+        "invalid OIDC token"
+    );
+    Ok(token)
+}
+
+/// Acquire a direct OIDC JWT for Zero-Knowledge OIDC Policy Gate authentication
+/// when not bootstrapping through `HashiCorp` Vault.
+///
+/// # Errors
+/// Fails if OIDC environment variables are configured but fetching or parsing fails.
+pub fn oidc_token() -> Result<Option<String>> {
+    if env::var_os("NEXV_OIDC_VAULT_URL").is_some() {
+        return Ok(None);
+    }
+    let configured = env::var_os("NEXV_OIDC_TOKEN_FILE").is_some()
+        || env::var_os("NEXV_OIDC_TOKEN").is_some()
+        || env::var_os("ACTIONS_ID_TOKEN_REQUEST_URL").is_some();
+    if !configured {
+        return Ok(None);
+    }
+    let agent = transport();
+    let raw = assertion(&agent)?;
+    Ok(Some(validate_jwt_shape(raw.expose())?.to_owned()))
 }

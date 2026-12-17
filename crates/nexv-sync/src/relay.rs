@@ -1,19 +1,29 @@
 use crate::{
     now,
+    oidc::{HttpJwksProvider, JwksProvider, verify_jwt},
     protocol::{Commit, Invitation, MAX_PACKET, PAGE, Packet, Request, Response, SKEW},
 };
 use anyhow::{Context, Result, anyhow, ensure};
 use nexv_vault::{Head, Role, storage};
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
-use std::{io::Read, net::SocketAddr, path::Path};
+use std::{io::Read, net::SocketAddr, path::Path, sync::Arc};
 use tiny_http::{Header, Method, Response as HttpResponse, Server};
 
-pub struct Relay(Connection);
+pub struct Relay {
+    db: Connection,
+    oidc: Arc<dyn JwksProvider>,
+}
 
 impl Relay {
     /// # Errors
     /// Opens a private relay database containing only signed changes and metadata.
     pub fn open(dir: &Path) -> Result<Self> {
+        Self::with_jwks_provider(dir, Arc::new(HttpJwksProvider::new()))
+    }
+
+    /// # Errors
+    /// Opens a private relay database with a custom JWKS provider.
+    pub fn with_jwks_provider(dir: &Path, oidc: Arc<dyn JwksProvider>) -> Result<Self> {
         storage::private_dir(dir)?;
         let db = storage::database(&dir.join("relay.sqlite"))?;
         db.execute_batch("CREATE TABLE IF NOT EXISTS heads (
@@ -25,7 +35,7 @@ impl Relay {
             PRIMARY KEY(scope,code)) STRICT;
             CREATE TABLE IF NOT EXISTS seen (
             nonce BLOB PRIMARY KEY, expires INTEGER NOT NULL) STRICT;")?;
-        Ok(Self(db))
+        Ok(Self { db, oidc })
     }
 
     pub(crate) fn handle(&mut self, packet: Packet, now: i64) -> Result<Response> {
@@ -33,7 +43,7 @@ impl Relay {
         let project = &packet.project;
         let scope = format!("{}/{}", project.scope.project_id, project.scope.environment);
         let tx = self
-            .0
+            .db
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
         tx.execute("DELETE FROM seen WHERE expires<?1", [now])?;
         tx.execute(
@@ -106,7 +116,14 @@ impl Relay {
             }
             Request::Pull { after } => {
                 if let Some(head) = &head {
-                    head.state.member(packet.device, now)?;
+                    let (_, member) = head.state.member(packet.device, now)?;
+                    if let Some(policy) = &member.oidc {
+                        let token = packet
+                            .oidc_token
+                            .as_deref()
+                            .context("OIDC token required for this machine identity")?;
+                        verify_jwt(token, policy, self.oidc.as_ref(), now)?;
+                    }
                 } else {
                     ensure!(packet.device == project.owner, "unknown environment");
                 }

@@ -4,7 +4,7 @@ mod repository;
 mod snapshot;
 
 pub use repository::{Cache, Head, Repository};
-pub use snapshot::{Item, Member, Role, Snapshot, command_digest};
+pub use snapshot::{Item, Member, OidcPolicy, Role, Snapshot, command_digest};
 mod dotenv;
 pub mod storage;
 

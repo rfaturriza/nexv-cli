@@ -38,6 +38,7 @@ pub struct Client<'a> {
     agent: ureq::Agent,
     project: Project,
     identity: &'a Identity,
+    oidc_token: Option<String>,
 }
 
 impl<'a> Client<'a> {
@@ -51,11 +52,21 @@ impl<'a> Client<'a> {
             agent: transport(),
             project,
             identity,
+            oidc_token: None,
         })
     }
 
+    #[must_use]
+    pub fn with_oidc_token(mut self, token: Option<String>) -> Self {
+        self.oidc_token = token;
+        self
+    }
+
     fn request(&self, request: Request) -> Result<Response> {
-        let packet = Packet::sign(&self.project, self.identity, request, now()?)?;
+        let oidc = matches!(request, Request::Pull { .. })
+            .then(|| self.oidc_token.clone())
+            .flatten();
+        let packet = Packet::sign_with_oidc(&self.project, self.identity, request, oidc, now()?)?;
         let body = serde_json::to_vec(&packet)?;
         ensure!(body.len() <= MAX_PACKET, "oversized request");
         let mut response = self

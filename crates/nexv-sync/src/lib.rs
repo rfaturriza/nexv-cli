@@ -1,6 +1,7 @@
 //! Signed, encrypted environment replication.
 mod client;
 pub mod machine;
+pub mod oidc;
 mod protocol;
 mod relay;
 #[cfg(test)]

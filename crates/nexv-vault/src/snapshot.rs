@@ -15,11 +15,53 @@ pub enum Role {
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
+pub struct OidcPolicy {
+    pub issuer: String,
+    pub subject: String,
+    pub audience: String,
+}
+
+impl OidcPolicy {
+    /// # Errors
+    /// Requires an HTTPS issuer without credentials, query, fragment, or trailing slash,
+    /// plus bounded non-empty subject and audience claims.
+    pub fn validate(&self) -> Result<()> {
+        ensure!(
+            (1..=256).contains(&self.issuer.len()) && !self.issuer.ends_with('/'),
+            "invalid OIDC issuer"
+        );
+        let url = url::Url::parse(&self.issuer)?;
+        ensure!(
+            url.scheme() == "https"
+                && url.host_str().is_some()
+                && url.username().is_empty()
+                && url.password().is_none()
+                && url.query().is_none()
+                && url.fragment().is_none(),
+            "OIDC issuer must be an HTTPS URL"
+        );
+        ensure!(
+            (1..=256).contains(&self.subject.len()) && !self.subject.contains('\0'),
+            "invalid OIDC subject"
+        );
+        ensure!(
+            (1..=256).contains(&self.audience.len()) && !self.audience.contains('\0'),
+            "invalid OIDC audience"
+        );
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
 pub struct Member {
     pub device: PublicDevice,
     pub role: Role,
     /// Set only for short-lived CI identities.
     pub expires: Option<i64>,
+    /// Optional OIDC workload policy bound into the wrapped DEK.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub oidc: Option<OidcPolicy>,
     pub wrapped: WrappedKey,
 }
 
@@ -50,6 +92,7 @@ fn wrap_context(
     device: PublicDevice,
     role: Role,
     expires: Option<i64>,
+    oidc: Option<&OidcPolicy>,
 ) -> Result<Vec<u8>> {
     Ok(serde_json::to_vec(&(
         "nexv/v1/member",
@@ -59,6 +102,7 @@ fn wrap_context(
         device,
         role,
         expires,
+        oidc,
     ))?)
 }
 
@@ -110,6 +154,13 @@ impl Snapshot {
                     && (member.expires.is_none() || member.role == Role::Injector),
                 "invalid device assignment"
             );
+            if let Some(policy) = &member.oidc {
+                ensure!(
+                    member.role == Role::Injector && member.expires.is_some(),
+                    "OIDC policy requires expiring machine injector"
+                );
+                policy.validate()?;
+            }
         }
         ensure!(
             self.allowed.len() <= 256
@@ -170,7 +221,15 @@ impl Snapshot {
         let (name, m) = self.member(identity.public(), now)?;
         identity.unwrap_key(
             &m.wrapped,
-            &wrap_context(&self.scope, self.epoch, name, m.device, m.role, m.expires)?,
+            &wrap_context(
+                &self.scope,
+                self.epoch,
+                name,
+                m.device,
+                m.role,
+                m.expires,
+                m.oidc.as_ref(),
+            )?,
         )
     }
 
@@ -224,24 +283,51 @@ impl Snapshot {
         role: Role,
         expires: Option<i64>,
     ) -> Result<()> {
+        self.grant_with_oidc(key, name, device, role, expires, None)
+    }
+
+    /// # Errors
+    /// Fails if a name, device, or OIDC policy is invalid, or wrapping fails.
+    pub fn grant_with_oidc(
+        &mut self,
+        key: &LockedBuffer,
+        name: &str,
+        device: PublicDevice,
+        role: Role,
+        expires: Option<i64>,
+        oidc: Option<OidcPolicy>,
+    ) -> Result<()> {
         validate_env(name)?;
         ensure!(
             self.members.len() < 256
                 && !self.members.contains_key(name)
-                && self
-                    .members
-                    .values()
-                    .all(|m| m.device.signing != device.signing
-                        && m.device.wrapping != device.wrapping),
+                && self.members.values().all(|m| {
+                    m.device.signing != device.signing && m.device.wrapping != device.wrapping
+                }),
             "duplicate member or device"
         );
         ensure!(
             expires.is_none() || role == Role::Injector,
             "machine must use injector role"
         );
+        if let Some(policy) = &oidc {
+            ensure!(
+                expires.is_some() && role == Role::Injector,
+                "OIDC policy requires expiring machine injector"
+            );
+            policy.validate()?;
+        }
         let wrapped = device.wrap(
             key,
-            &wrap_context(&self.scope, self.epoch, name, device, role, expires)?,
+            &wrap_context(
+                &self.scope,
+                self.epoch,
+                name,
+                device,
+                role,
+                expires,
+                oidc.as_ref(),
+            )?,
         )?;
         self.members.insert(
             name.to_owned(),
@@ -249,6 +335,7 @@ impl Snapshot {
                 device,
                 role,
                 expires,
+                oidc,
                 wrapped,
             },
         );
@@ -272,7 +359,14 @@ impl Snapshot {
         };
         for (label, member) in &self.members {
             if name != label {
-                next.grant(&new_key, label, member.device, member.role, member.expires)?;
+                next.grant_with_oidc(
+                    &new_key,
+                    label,
+                    member.device,
+                    member.role,
+                    member.expires,
+                    member.oidc.clone(),
+                )?;
             }
         }
         for variable in self.items.keys() {

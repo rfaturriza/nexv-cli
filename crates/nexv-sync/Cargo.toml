@@ -7,6 +7,8 @@ publish.workspace = true
 
 [dependencies]
 anyhow.workspace = true
+aws-lc-rs = { version = "1", default-features = false, features = ["alloc", "aws-lc-sys", "prebuilt-nasm"] }
+base64.workspace = true
 blake3.workspace = true
 hex.workspace = true
 nexv-crypto.workspace = true
