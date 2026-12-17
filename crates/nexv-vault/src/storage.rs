@@ -192,9 +192,19 @@ pub fn database(path: &Path) -> Result<Connection> {
 /// A lock serializes read-modify-write sequences across processes.
 pub fn exclusive_lock(path: &Path) -> Result<File> {
     let file = private_file(path)?;
-    file.try_lock()
-        .map_err(|_| anyhow!("NEXV is busy, retry when the other command completes"))?;
-    Ok(file)
+    loop {
+        match file.try_lock() {
+            Ok(()) => return Ok(file),
+            Err(std::fs::TryLockError::WouldBlock) => {
+                return Err(anyhow!(
+                    "NEXV is busy, retry when the other command completes"
+                ));
+            }
+            Err(std::fs::TryLockError::Error(err))
+                if err.kind() == std::io::ErrorKind::Interrupted => {}
+            Err(std::fs::TryLockError::Error(err)) => return Err(err.into()),
+        }
+    }
 }
 
 #[cfg(test)]

@@ -1,0 +1,16 @@
+PackageIdentifier: rfaturriza.nexv
+PackageVersion: 0.1.0
+InstallerType: zip
+NestedInstallerType: portable
+NestedInstallerFiles:
+  - RelativeFilePath: nexv.exe
+    PortableCommandAlias: nexv
+Installers:
+  - Architecture: x64
+    InstallerUrl: https://github.com/rfaturriza/nexv-cli/releases/download/v0.1.0/nexv-v0.1.0-x86_64-pc-windows-msvc.zip
+    InstallerSha256: REPLACE_WITH_WINDOWS_X64_SHA256
+  - Architecture: arm64
+    InstallerUrl: https://github.com/rfaturriza/nexv-cli/releases/download/v0.1.0/nexv-v0.1.0-aarch64-pc-windows-msvc.zip
+    InstallerSha256: REPLACE_WITH_WINDOWS_ARM64_SHA256
+ManifestType: installer
+ManifestVersion: 1.6.0

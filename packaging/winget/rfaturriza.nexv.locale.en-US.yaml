@@ -1,0 +1,19 @@
+PackageIdentifier: rfaturriza.nexv
+PackageVersion: 0.1.0
+PackageLocale: en-US
+Publisher: Rizky Faturriza
+PublisherUrl: https://github.com/rfaturriza
+PublisherSupportUrl: https://github.com/rfaturriza/nexv-cli/issues
+PackageName: nexv
+PackageUrl: https://github.com/rfaturriza/nexv-cli
+License: MIT OR Apache-2.0
+LicenseUrl: https://github.com/rfaturriza/nexv-cli/blob/main/LICENSE-MIT
+ShortDescription: Single-binary zero-knowledge secret manager and AI-agent credential firewall
+Tags:
+  - secrets
+  - cli
+  - security
+  - encryption
+  - ai-agent
+ManifestType: defaultLocale
+ManifestVersion: 1.6.0

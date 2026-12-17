@@ -1,0 +1,108 @@
+name: Setup NEXV CLI
+description: Download, verify, and install the nexv CLI binary onto PATH
+
+inputs:
+  version:
+    description: Release tag to install (for example v1.0.0) or latest
+    required: false
+    default: latest
+  verify-signature:
+    description: Verify Sigstore Cosign bundle when cosign is available
+    required: false
+    default: "true"
+
+outputs:
+  version:
+    description: Installed nexv version tag
+    value: ${{ steps.install.outputs.tag }}
+
+runs:
+  using: composite
+  steps:
+    - id: install
+      shell: bash
+      env:
+        INPUT_VERSION: ${{ inputs.version }}
+        VERIFY_SIGNATURE: ${{ inputs.verify-signature }}
+      run: |
+        set -euo pipefail
+        REPO="rfaturriza/nexv-cli"
+        if [ "$INPUT_VERSION" = "latest" ]; then
+          TAG=$(curl -fsSL "https://api.github.com/repos/${REPO}/releases/latest" | sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p' | head -n1)
+        else
+          TAG="$INPUT_VERSION"
+        fi
+        if [ -z "$TAG" ]; then
+          echo "failed to resolve nexv release tag" >&2
+          exit 1
+        fi
+
+        case "${RUNNER_OS}" in
+          Linux)
+            case "${RUNNER_ARCH}" in
+              X64) ASSET="nexv-${TAG}-x86_64-unknown-linux-musl.tar.gz" ;;
+              ARM64) ASSET="nexv-${TAG}-aarch64-unknown-linux-musl.tar.gz" ;;
+              *) echo "unsupported Linux arch: ${RUNNER_ARCH}" >&2; exit 1 ;;
+            esac
+            ;;
+          macOS)
+            ASSET="nexv-${TAG}-universal-apple-darwin.tar.gz"
+            ;;
+          Windows)
+            case "${RUNNER_ARCH}" in
+              X64) ASSET="nexv-${TAG}-x86_64-pc-windows-msvc.zip" ;;
+              ARM64) ASSET="nexv-${TAG}-aarch64-pc-windows-msvc.zip" ;;
+              *) echo "unsupported Windows arch: ${RUNNER_ARCH}" >&2; exit 1 ;;
+            esac
+            ;;
+          *)
+            echo "unsupported OS: ${RUNNER_OS}" >&2
+            exit 1
+            ;;
+        esac
+
+        BASE="https://github.com/${REPO}/releases/download/${TAG}"
+        TMP=$(mktemp -d)
+        trap 'rm -rf "$TMP"' EXIT
+
+        curl -fsSL "${BASE}/SHA256SUMS.txt" -o "${TMP}/SHA256SUMS.txt"
+        curl -fsSL "${BASE}/${ASSET}" -o "${TMP}/${ASSET}"
+
+        if [ "$VERIFY_SIGNATURE" = "true" ] && command -v cosign >/dev/null 2>&1; then
+          curl -fsSL "${BASE}/${ASSET}.bundle" -o "${TMP}/${ASSET}.bundle"
+          cosign verify-blob \
+            --bundle "${TMP}/${ASSET}.bundle" \
+            --certificate-identity-regexp "^https://github\.com/${REPO}/\.github/workflows/release\.yml@" \
+            --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
+            "${TMP}/${ASSET}"
+        fi
+
+        EXPECTED=$(awk -v f="$ASSET" '$2 == f || $2 == ("*" f) { print $1; exit }' "${TMP}/SHA256SUMS.txt")
+        if [ -z "$EXPECTED" ]; then
+          echo "missing checksum entry for ${ASSET}" >&2
+          exit 1
+        fi
+        if command -v sha256sum >/dev/null 2>&1; then
+          ACTUAL=$(sha256sum "${TMP}/${ASSET}" | awk '{print $1}')
+        else
+          ACTUAL=$(shasum -a 256 "${TMP}/${ASSET}" | awk '{print $1}')
+        fi
+        if [ "$ACTUAL" != "$EXPECTED" ]; then
+          echo "checksum mismatch for ${ASSET}" >&2
+          exit 1
+        fi
+
+        INSTALL_DIR="${RUNNER_TEMP}/nexv-bin-${TAG}"
+        mkdir -p "$INSTALL_DIR"
+        case "$ASSET" in
+          *.tar.gz)
+            tar -xzf "${TMP}/${ASSET}" -C "$INSTALL_DIR"
+            chmod +x "${INSTALL_DIR}/nexv"
+            ;;
+          *.zip)
+            unzip -q -o "${TMP}/${ASSET}" -d "$INSTALL_DIR"
+            ;;
+        esac
+
+        echo "$INSTALL_DIR" >> "$GITHUB_PATH"
+        echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
