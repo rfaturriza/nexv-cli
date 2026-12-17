@@ -3,7 +3,7 @@ use anyhow::{Context, Result, bail, ensure};
 use nexv_crypto::LockedBuffer;
 use same_file::Handle;
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     fs::{self, File},
     io::{Read, Seek, Write},
     path::{Path, PathBuf},
@@ -55,6 +55,7 @@ pub fn parse_dotenv(input: &[u8]) -> Result<BTreeMap<String, LockedBuffer>> {
     ensure!(input.len() <= MAX_TOTAL, "dotenv input too large");
     let text = std::str::from_utf8(input)?.trim_start_matches('\u{feff}');
     let mut values = BTreeMap::new();
+    let mut upper_names = BTreeSet::new();
     for (index, raw) in text.lines().enumerate() {
         let line = raw.trim();
         if line.is_empty() || line.starts_with('#') {
@@ -66,7 +67,7 @@ pub fn parse_dotenv(input: &[u8]) -> Result<BTreeMap<String, LockedBuffer>> {
         let name = name.trim();
         validate_name(name).with_context(context)?;
         ensure!(
-            !values.contains_key(name),
+            upper_names.insert(name.to_ascii_uppercase()),
             "duplicate key on line {}",
             index + 1
         );

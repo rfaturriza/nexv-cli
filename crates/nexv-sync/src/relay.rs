@@ -111,7 +111,7 @@ impl Relay {
                     ensure!(packet.device == project.owner, "unknown environment");
                 }
                 let remote = head.as_ref().map_or(0, |h| h.revision);
-                history(&tx,&scope,after,remote)?
+                history(&tx, &scope, after, remote)?
             }
         };
         tx.commit()?;
@@ -178,26 +178,25 @@ fn require_admin(
     Ok(())
 }
 
-fn history(db:&Connection,scope:&str,after:u64,remote:u64)->Result<Response>{
-                ensure!(after <= remote, "stale relay");
-                let mut stmt = db.prepare(
-                    "SELECT data FROM changes WHERE scope=?1 AND rev>?2 ORDER BY rev LIMIT ?3",
-                )?;
-                let rows = stmt.query_map(
-                    params![scope, i64::try_from(after)?, i64::try_from(PAGE)?],
-                    |r| r.get::<_, Vec<u8>>(0),
-                )?;
-                let mut commits = Vec::new();
-                for raw in rows {
-                    commits.push(serde_json::from_slice::<Commit>(&raw?)?);
-                }
-                let last = commits.last().map_or(after, |c| c.revision);
-                ensure!(
-                    last == remote || !commits.is_empty(),
-                    "relay history missing"
-                );
-                Ok(Response::History {
-                    commits,
-                    more: last < remote,
-                })
+fn history(db: &Connection, scope: &str, after: u64, remote: u64) -> Result<Response> {
+    ensure!(after <= remote, "stale relay");
+    let mut stmt =
+        db.prepare("SELECT data FROM changes WHERE scope=?1 AND rev>?2 ORDER BY rev LIMIT ?3")?;
+    let rows = stmt.query_map(
+        params![scope, i64::try_from(after)?, i64::try_from(PAGE)?],
+        |r| r.get::<_, Vec<u8>>(0),
+    )?;
+    let mut commits = Vec::new();
+    for raw in rows {
+        commits.push(serde_json::from_slice::<Commit>(&raw?)?);
+    }
+    let last = commits.last().map_or(after, |c| c.revision);
+    ensure!(
+        last == remote || !commits.is_empty(),
+        "relay history missing"
+    );
+    Ok(Response::History {
+        commits,
+        more: last < remote,
+    })
 }

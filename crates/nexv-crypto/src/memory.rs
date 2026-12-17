@@ -109,6 +109,13 @@ pub fn harden_process() -> Result<()> {
             return Err(std::io::Error::last_os_error().into());
         }
     }
+    #[cfg(all(target_os = "macos", not(debug_assertions)))]
+    {
+        // SAFETY: PT_DENY_ATTACH takes scalar zeros and no pointers.
+        if unsafe { libc::ptrace(libc::PT_DENY_ATTACH, 0, std::ptr::null_mut(), 0) } != 0 {
+            return Err(std::io::Error::last_os_error().into());
+        }
+    }
     Ok(())
 }
 

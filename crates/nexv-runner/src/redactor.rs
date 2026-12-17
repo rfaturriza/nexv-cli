@@ -12,6 +12,7 @@ use std::{
 use zeroize::Zeroize;
 
 const CHUNK: usize = 64 * 1024;
+pub const MIN_REDACT_LEN: usize = 6;
 
 pub struct Redactor {
     machine: NFA,
@@ -115,7 +116,7 @@ impl Redactor {
         let mut first = Vec::new();
         for (name, secret) in values {
             let raw = secret.expose();
-            if raw.is_empty() {
+            if raw.len() < MIN_REDACT_LEN {
                 continue;
             }
             let mut variants = vec![raw];

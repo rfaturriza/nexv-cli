@@ -4,7 +4,7 @@ mod redactor;
 mod unix;
 #[cfg(windows)]
 mod windows;
-pub use redactor::Redactor;
+pub use redactor::{MIN_REDACT_LEN, Redactor};
 
 use anyhow::{Result, anyhow, ensure};
 use nexv_crypto::LockedBuffer;

@@ -98,8 +98,7 @@ fn execute(cli: Cli, root: &Path, dir: &Path, caller: Caller) -> Result<i32> {
             | Action::Device(Device::Pair { code: None, .. })
             | Action::Recovery(Recovery::Restore { .. })
     );
-    let guard = storage::private_file(&dir.join("operation.lock"))?;
-    guard.lock()?;
+    let guard = storage::exclusive_lock(&dir.join("operation.lock"))?;
     let first = !dir.join("device.json").try_exists()?;
     let identity = if let Some(id) = bootstrap {
         id

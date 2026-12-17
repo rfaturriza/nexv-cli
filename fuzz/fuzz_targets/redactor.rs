@@ -30,5 +30,9 @@ fuzz_target!(|input: &[u8]| {
     assert_eq!(parts,all);
     let mut isolated=Vec::new();
     redactor.copy(Chunks(secret,width),&mut isolated).unwrap();
-    assert_eq!(isolated,b"<redacted:X>");
+    if secret.len() >= nexv_runner::MIN_REDACT_LEN {
+        assert_eq!(isolated,b"<redacted:X>");
+    } else {
+        assert_eq!(isolated,secret);
+    }
 });

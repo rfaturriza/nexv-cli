@@ -19,6 +19,15 @@ fn names(state: &Snapshot) -> Vec<String> {
     state.items.keys().cloned().collect()
 }
 
+fn warn_short_secret(name: &str, value: &[u8]) {
+    if value.len() < nexv_runner::MIN_REDACT_LEN {
+        eprintln!(
+            "warning: {name} is shorter than {} bytes and will not be stream-redacted",
+            nexv_runner::MIN_REDACT_LEN
+        );
+    }
+}
+
 impl Session {
     pub fn project(mut self, action: Action, guard: File) -> Result<i32> {
         if matches!(action, Action::Init) {
@@ -226,6 +235,7 @@ impl Session {
                 self.record(&state.scope, "set", vec![name.clone()], None)?;
                 let dek = state.unlock(&self.identity, now()?)?;
                 state.put(&dek, &name, value.expose())?;
+                warn_short_secret(&name, value.expose());
             }
             Action::Rm { name } => {
                 validate_name(&name)?;
@@ -251,6 +261,7 @@ impl Session {
                 let dek = state.unlock(&self.identity, now()?)?;
                 for (name, value) in &source.values {
                     state.put(&dek, name, value.expose())?;
+                    warn_short_secret(name, value.expose());
                 }
                 self.save(cfg, cache, false)?;
                 if shred {

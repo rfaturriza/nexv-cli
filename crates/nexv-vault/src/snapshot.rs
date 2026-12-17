@@ -197,6 +197,13 @@ impl Snapshot {
     pub fn put(&mut self, key: &LockedBuffer, name: &str, value: &[u8]) -> Result<()> {
         validate_name(name)?;
         ensure!(
+            !self
+                .items
+                .keys()
+                .any(|existing| existing != name && existing.eq_ignore_ascii_case(name)),
+            "ambiguous variable casing"
+        );
+        ensure!(
             value.len() <= MAX_VALUE && !value.contains(&0) && std::str::from_utf8(value).is_ok(),
             "invalid environment value"
         );

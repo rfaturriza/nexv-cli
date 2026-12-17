@@ -60,3 +60,26 @@ fn binary_output_and_window_compaction() -> Result<()> {
     assert_eq!(copy, input);
     Ok(())
 }
+
+#[test]
+fn short_secrets_below_min_length_pass_through_while_six_bytes_redact() -> Result<()> {
+    let values = BTreeMap::from([
+        ("FLAG".into(), LockedBuffer::copy(b"true")?),
+        ("PORT".into(), LockedBuffer::copy(b"8080")?),
+        ("FIVE".into(), LockedBuffer::copy(b"12345")?),
+        ("SIX".into(), LockedBuffer::copy(b"123456")?),
+    ]);
+    let redactor = Redactor::new(&values)?;
+    for encoded in ["123456", "MTIzNDU2", "123456"] {
+        let message = format!("flag=true port=8080 five=12345 secret={encoded} done");
+        for width in 1..=message.len() {
+            let mut output = Vec::new();
+            redactor.copy(Chunks(message.as_bytes(), width), &mut output)?;
+            assert_eq!(
+                output,
+                b"flag=true port=8080 five=12345 secret=<redacted:SIX> done"
+            );
+        }
+    }
+    Ok(())
+}
