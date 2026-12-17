@@ -83,3 +83,42 @@ fn short_secrets_below_min_length_pass_through_while_six_bytes_redact() -> Resul
     }
     Ok(())
 }
+
+#[test]
+fn throughput_sla_meets_500_mb_per_sec_with_20_secrets() -> Result<()> {
+    let mut values = BTreeMap::new();
+    for i in 0..20 {
+        let secret = format!("sk_test_synthetic_{i:02}_abcdef0123456789");
+        values.insert(
+            format!("SECRET_{i:02}"),
+            LockedBuffer::copy(secret.as_bytes())?,
+        );
+    }
+    let redactor = Redactor::new(&values)?;
+    drop(values);
+
+    // 32 MiB clean payload containing realistic log lines plus embedded secrets.
+    let line = b"2026-12-18T00:00:00Z INFO request completed status=200 latency_ms=1.42 path=/api/v1/health\n";
+    let mut payload = Vec::with_capacity(32 * 1024 * 1024 + 256);
+    while payload.len() < 32 * 1024 * 1024 {
+        payload.extend_from_slice(line);
+    }
+    payload.extend_from_slice(b"leaked=sk_test_synthetic_07_abcdef0123456789\n");
+
+    let mut sink = Vec::with_capacity(payload.len());
+    let start = std::time::Instant::now();
+    redactor.copy(payload.as_slice(), &mut sink)?;
+    let elapsed = start.elapsed().as_secs_f64();
+    #[allow(clippy::cast_precision_loss)]
+    let mb_per_sec = (payload.len() as f64 / (1024.0 * 1024.0)) / elapsed.max(1e-9);
+    eprintln!("redactor throughput (20 secrets, 32 MiB): {mb_per_sec:.2} MB/s ({elapsed:.4}s)");
+
+    let tail = &sink[sink.len() - b"leaked=<redacted:SECRET_07>\n".len()..];
+    assert_eq!(tail, b"leaked=<redacted:SECRET_07>\n");
+    #[cfg(not(debug_assertions))]
+    assert!(
+        mb_per_sec >= 500.0,
+        "redactor throughput {mb_per_sec:.2} MB/s fell below 500 MB/s SLA"
+    );
+    Ok(())
+}

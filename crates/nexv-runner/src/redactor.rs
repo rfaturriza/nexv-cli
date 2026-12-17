@@ -1,4 +1,4 @@
-use aho_corasick::{Anchored, automaton::Automaton, nfa::contiguous::NFA};
+use aho_corasick::{Anchored, automaton::Automaton, dfa::DFA, nfa::contiguous::NFA};
 use anyhow::{Result, ensure};
 use base64::{
     Engine,
@@ -14,10 +14,16 @@ use zeroize::Zeroize;
 const CHUNK: usize = 64 * 1024;
 pub const MIN_REDACT_LEN: usize = 6;
 
+enum Matcher {
+    Dfa(DFA),
+    Nfa(NFA),
+}
+
 pub struct Redactor {
-    machine: NFA,
+    machine: Matcher,
     labels: Vec<Vec<u8>>,
     first: Vec<u8>,
+    start_mask: [bool; 256],
     hold: usize,
 }
 
@@ -114,6 +120,7 @@ impl Redactor {
         let mut patterns: Vec<&[u8]> = Vec::new();
         let mut labels = Vec::new();
         let mut first = Vec::new();
+        let mut start_mask = [false; 256];
         for (name, secret) in values {
             let raw = secret.expose();
             if raw.len() < MIN_REDACT_LEN {
@@ -142,7 +149,8 @@ impl Redactor {
             variants.sort_unstable();
             variants.dedup();
             for pattern in variants {
-                if !first.contains(&pattern[0]) {
+                if !start_mask[usize::from(pattern[0])] {
+                    start_mask[usize::from(pattern[0])] = true;
                     first.push(pattern[0]);
                 }
                 patterns.push(pattern);
@@ -151,35 +159,57 @@ impl Redactor {
         }
         let hold = patterns.iter().map(|p| p.len()).max().unwrap_or(1) - 1;
         // Literal prefilters can keep plaintext copies for the child's lifetime.
-        let machine = NFA::builder().prefilter(false).build(patterns)?;
+        let machine = match DFA::builder()
+            .prefilter(false)
+            .byte_classes(true)
+            .build(&patterns)
+        {
+            Ok(dfa) => Matcher::Dfa(dfa),
+            Err(_) => Matcher::Nfa(NFA::builder().prefilter(false).build(&patterns)?),
+        };
         Ok(Self {
             machine,
             labels,
             first,
+            start_mask,
             hold,
         })
     }
 
     fn skip(&self, data: &[u8]) -> usize {
         match self.first.as_slice() {
-            [] => Some(data.len()),
-            [a] => memchr::memchr(*a, data),
-            [a, b] => memchr::memchr2(*a, *b, data),
-            [a, b, c] => memchr::memchr3(*a, *b, *c, data),
-            _ => Some(0),
+            [] => data.len(),
+            [a] => memchr::memchr(*a, data).unwrap_or(data.len()),
+            [a, b] => memchr::memchr2(*a, *b, data).unwrap_or(data.len()),
+            [a, b, c] => memchr::memchr3(*a, *b, *c, data).unwrap_or(data.len()),
+            _ => data
+                .iter()
+                .position(|&b| self.start_mask[usize::from(b)])
+                .unwrap_or(data.len()),
         }
-        .unwrap_or(data.len())
     }
 
     /// # Errors
     /// Retains at most the longest pattern minus one byte. State survives
     /// arbitrary read boundaries. A failed stream never falls back to raw output.
-    pub fn copy(&self, mut input: impl Read, mut output: impl Write) -> Result<()> {
+    pub fn copy(&self, input: impl Read, output: impl Write) -> Result<()> {
+        match &self.machine {
+            Matcher::Dfa(dfa) => self.copy_with(dfa, input, output),
+            Matcher::Nfa(nfa) => self.copy_with(nfa, input, output),
+        }
+    }
+
+    fn copy_with<A: Automaton>(
+        &self,
+        machine: &A,
+        mut input: impl Read,
+        mut output: impl Write,
+    ) -> Result<()> {
         let mut window = LockedBuffer::new(self.hold + 2 * CHUNK)?;
         let buf = window.expose_mut();
         let (mut left, mut right, mut offset) = (0, 0, 0);
         let mut pending = Pending::default();
-        let mut state = self.machine.start_state(Anchored::No)?;
+        let mut state = machine.start_state(Anchored::No)?;
         loop {
             if right + CHUNK > buf.len() {
                 buf.copy_within(left..right, 0);
@@ -193,31 +223,31 @@ impl Redactor {
             let mut i = right;
             right += n;
             while i < right {
-                if self.machine.is_start(state) {
+                if machine.is_start(state) {
                     i += self.skip(&buf[i..right]);
                     if i == right {
                         break;
                     }
                 }
-                state = self.machine.next_state(Anchored::No, state, buf[i]);
+                state = machine.next_state(Anchored::No, state, buf[i]);
                 i += 1;
-                if self.machine.is_match(state) {
+                if machine.is_match(state) {
                     let end = offset + i - left;
-                    let mut longest = self.machine.match_pattern(state, 0);
-                    for j in 1..self.machine.match_len(state) {
-                        let pid = self.machine.match_pattern(state, j);
-                        if self.machine.pattern_len(pid) > self.machine.pattern_len(longest) {
+                    let mut longest = machine.match_pattern(state, 0);
+                    for j in 1..machine.match_len(state) {
+                        let pid = machine.match_pattern(state, j);
+                        if machine.pattern_len(pid) > machine.pattern_len(longest) {
                             longest = pid;
                         }
                     }
                     pending.add(Span {
-                        start: end - self.machine.pattern_len(longest),
+                        start: end - machine.pattern_len(longest),
                         end,
                         label: longest.as_usize(),
                     });
                 }
             }
-            let safe = if n == 0 || self.machine.is_start(state) {
+            let safe = if n == 0 || machine.is_start(state) {
                 right
             } else {
                 right.saturating_sub(self.hold).max(left)

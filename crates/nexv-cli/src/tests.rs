@@ -176,3 +176,86 @@ fn restricted_commands_fail_before_opening_identity() -> Result<()> {
     }
     Ok(())
 }
+
+#[test]
+fn write_ahead_audit_aborts_before_secret_access_or_spawn() -> Result<()> {
+    let fixture = Fixture::new()?;
+    fixture.run(&["init"], false)?;
+    let source = fixture.project.join(".env");
+    fs::write(&source, b"APP_KEY=synthetic-write-ahead-secret\n")?;
+    fixture.run(&["import", source.to_str().unwrap(), "--shred"], false)?;
+    assert!(!source.exists());
+
+    // Tamper with audit checkpoint so append fails write-ahead check.
+    let id = Identity::from_seed(&fixture.seed)?;
+    let audit_path = fixture
+        .data
+        .join(format!("audit-{}.sqlite", id.public().fingerprint()));
+    let db = storage::database(&audit_path)?;
+    db.execute("UPDATE checkpoint SET position=999 WHERE id=1", [])?;
+    drop(db);
+
+    let marker = fixture.project.join("spawned.marker");
+    assert!(fixture.run(&["get", "APP_KEY"], false).is_err());
+    if !cfg!(windows) {
+        let cmd = format!("touch {}", marker.display());
+        assert!(
+            fixture
+                .run(&["run", "--", "/bin/sh", "-c", &cmd], false)
+                .is_err()
+        );
+        assert!(
+            !marker.exists(),
+            "child process must not spawn if audit fails"
+        );
+    }
+
+    // Verify no plaintext secret bytes leaked to any project or data file.
+    for root in [&fixture.project, &fixture.data] {
+        for entry in fs::read_dir(root)? {
+            let path = entry?.path();
+            if path.is_file() {
+                let bytes = fs::read(&path)?;
+                assert!(
+                    !bytes
+                        .windows(b"synthetic-write-ahead-secret".len())
+                        .any(|w| w == b"synthetic-write-ahead-secret"),
+                    "plaintext secret found in {}",
+                    path.display()
+                );
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn local_run_startup_latency_benchmark() -> Result<()> {
+    let fixture = Fixture::new()?;
+    fixture.run(&["init"], false)?;
+    let source = fixture.project.join(".env");
+    fs::write(
+        &source,
+        b"TOKEN_A=synthetic-bench-alpha-123\nTOKEN_B=synthetic-bench-bravo-456\n",
+    )?;
+    fixture.run(&["import", source.to_str().unwrap(), "--shred"], false)?;
+
+    let executable = if cfg!(windows) {
+        "whoami.exe"
+    } else {
+        "/usr/bin/true"
+    };
+    let runs = 20u32;
+    let start = std::time::Instant::now();
+    for _ in 0..runs {
+        assert_eq!(fixture.run(&["run", "--", executable], false)?, 0);
+    }
+    let avg_ms = start.elapsed().as_secs_f64() * 1000.0 / f64::from(runs);
+    eprintln!("local nexv run average overhead ({runs} runs): {avg_ms:.2} ms");
+    #[cfg(not(debug_assertions))]
+    assert!(
+        avg_ms < 25.0,
+        "average local run latency {avg_ms:.2} ms exceeded local budget"
+    );
+    Ok(())
+}
