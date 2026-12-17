@@ -1,5 +1,5 @@
 use crate::{
-    Client, Project, Relay, now,
+    Client, Project, Relay, RelayConfig, now,
     protocol::{Commit, Invitation, Packet, Request},
 };
 use anyhow::{Context, Result};
@@ -327,4 +327,90 @@ fn oidc_policy_gate_enforces_jwt_claims_and_rotation_without_plaintext_exposure(
         assert!(bad_commit.apply(&project, synced.base.as_ref()).is_err());
         Ok(())
     })
+}
+
+#[test]
+fn relay_pool_healthz_rate_limit_concurrency_and_caps() -> Result<()> {
+    let root = tempfile::tempdir()?;
+    let mut relay = Relay::open(&root.path().join("relay"))?;
+    let non_loopback: std::net::SocketAddr = "0.0.0.0:7474".parse()?;
+    assert!(relay.serve(non_loopback).is_err());
+
+    // Enforce max_invitations_per_scope cap
+    let cap_cfg = RelayConfig {
+        max_invitations_per_scope: 2,
+        ..RelayConfig::default()
+    };
+    relay.set_config(cap_cfg);
+    let id = identity()?;
+    let project = Project::new(&Config::new(id.public())?, "dev")?;
+    let ts = now()?;
+    for i in 0..3 {
+        let invite = Invitation::issue(&project, &id, ts)?;
+        let pkt = Packet::sign(&project, &id, Request::Pair { invite }, ts)?;
+        let res = relay.handle(pkt, ts);
+        if i < 2 {
+            assert!(res.is_ok());
+        } else {
+            assert!(res.is_err());
+        }
+    }
+
+    // Exercise worker pool, /healthz, concurrent syncs, and 429 rate limiting
+    let server = Arc::new(tiny_http::Server::http("127.0.0.1:0").unwrap());
+    let addr = server.server_addr().to_string();
+    let stop = Arc::new(AtomicBool::new(false));
+    let pool_cfg = RelayConfig {
+        workers: 4,
+        rate_limit_per_min: 6,
+        ..RelayConfig::default()
+    };
+
+    let listener = server.clone();
+    let halt = stop.clone();
+    let mut pooled = Relay::open(&root.path().join("pool"))?;
+    let handle = std::thread::spawn(move || pooled.serve_until(&listener, pool_cfg, &halt));
+
+    let agent: ureq::Agent = ureq::Agent::config_builder()
+        .http_status_as_error(false)
+        .proxy(None)
+        .build()
+        .into();
+
+    let health = agent.get(&format!("http://{addr}/healthz")).call()?;
+    assert_eq!(health.status(), 200);
+
+    // First push + concurrent pulls consume tokens, subsequent requests hit 429
+    let mut initial = Cache::new(
+        Snapshot::create(project.scope.clone(), id.public())?,
+        std::path::Path::new("."),
+    );
+    let dek = initial.state.unlock(&id, now()?)?;
+    initial.state.put(&dek, "POOL_KEY", b"pooled-secret")?;
+    Client::new(&format!("http://{addr}"), project.clone(), &id)?.sync(
+        Some(&initial),
+        std::path::Path::new("."),
+        false,
+    )?;
+
+    let mut statuses = Vec::new();
+    std::thread::scope(|s| {
+        let handles: Vec<_> = (0..8)
+            .map(|_| {
+                let agent = agent.clone();
+                let url = format!("http://{addr}/healthz");
+                s.spawn(move || agent.get(&url).call().map(|r| r.status().as_u16()))
+            })
+            .collect();
+        for h in handles {
+            statuses.push(h.join().unwrap().unwrap());
+        }
+    });
+    assert!(statuses.contains(&200));
+    assert!(statuses.contains(&429));
+
+    stop.store(true, Ordering::Release);
+    server.unblock();
+    handle.join().unwrap()?;
+    Ok(())
 }

@@ -1,0 +1,6 @@
+relay.example.com {
+    reverse_proxy 127.0.0.1:7474 {
+        health_uri /healthz
+        health_interval 15s
+    }
+}

@@ -1,0 +1,24 @@
+[Unit]
+Description=NEXV Zero-Knowledge Sync Relay
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=nexv
+Group=nexv
+ExecStart=/usr/local/bin/nexv serve --bind 127.0.0.1:7474 --workers 4 --rate-limit 120 --data /var/lib/nexv
+Restart=on-failure
+RestartSec=3s
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/nexv
+LockPersonality=true
+RestrictRealtime=true
+MemoryDenyWriteExecute=true
+CapabilityBoundingSet=
+
+[Install]
+WantedBy=multi-user.target

@@ -142,12 +142,25 @@ fn run() -> Result<i32> {
     }
     nexv_crypto::harden_process()?;
     let caller = Caller::inspect();
-    if let Action::Serve { bind, data } = &cli.action {
+    if let Action::Serve {
+        bind,
+        data,
+        allow_non_loopback,
+        workers,
+        rate_limit,
+    } = &cli.action
+    {
         ensure!(
             !caller.restricted,
             "relay management requires an interactive administrator"
         );
-        nexv_sync::Relay::open(data)?.serve(*bind)?;
+        let config = nexv_sync::RelayConfig {
+            allow_non_loopback: *allow_non_loopback,
+            workers: *workers,
+            rate_limit_per_min: *rate_limit,
+            ..nexv_sync::RelayConfig::default()
+        };
+        nexv_sync::Relay::open(data)?.serve_with_config(*bind, config)?;
         return Ok(0);
     }
     let root = std::env::current_dir()?.canonicalize()?;

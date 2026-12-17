@@ -98,6 +98,15 @@ pub enum Action {
         bind: SocketAddr,
         #[arg(long)]
         data: PathBuf,
+        /// Permit binding to non-loopback addresses when TLS is terminated upstream
+        #[arg(long)]
+        allow_non_loopback: bool,
+        /// Worker threads serving relay requests (1-64)
+        #[arg(long, default_value_t = 4, value_parser = clap::value_parser!(usize))]
+        workers: usize,
+        /// Maximum requests per minute per client IP (0 disables rate limiting)
+        #[arg(long, default_value_t = 120)]
+        rate_limit: u32,
     },
     #[cfg(target_os = "linux")]
     /// Unlock a headless device in this kernel session for up to one hour
