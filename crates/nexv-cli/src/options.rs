@@ -1,0 +1,224 @@
+use clap::{Parser, Subcommand, ValueEnum};
+use nexv_vault::Role;
+use std::{net::SocketAddr, path::PathBuf};
+
+#[derive(Parser)]
+#[command(
+    name = "nexv",
+    version,
+    about = "Encrypted project secrets and controlled process execution"
+)]
+pub struct Cli {
+    /// Environment to operate on
+    #[arg(long, global = true, default_value = "dev")]
+    pub env: String,
+    /// Relay HTTPS origin (or `NEXV_SYNC_URL`)
+    #[arg(long, global = true)]
+    pub url: Option<String>,
+    /// Create an explicitly passphrase-protected device instead of an OS keyring entry
+    #[arg(long, global = true)]
+    pub headless: bool,
+    /// Read the headless device passphrase from the first line of stdin
+    #[arg(long, global = true)]
+    pub passphrase_stdin: bool,
+    #[command(subcommand)]
+    pub action: Action,
+}
+
+#[derive(Subcommand)]
+pub enum Action {
+    /// Create project metadata and an encrypted environment
+    Init,
+    /// Set a secret with a hidden prompt or one line of input
+    Set {
+        name: String,
+        #[arg(long)]
+        stdin: bool,
+    },
+    /// Write a value to stdout (human viewer or admin)
+    Get { name: String },
+    /// List variable names and versions
+    List,
+    /// Delete a variable
+    Rm { name: String },
+    /// Import literal dotenv assignments as a batch
+    Import {
+        #[arg(default_value = ".env")]
+        file: PathBuf,
+        /// Overwrite and remove the source after saving
+        #[arg(long)]
+        shred: bool,
+        /// Permit replacement of existing variables
+        #[arg(long)]
+        replace: bool,
+    },
+    /// Run an executable with redacted output
+    Run {
+        #[arg(last = true, required = true)]
+        command: Vec<String>,
+    },
+    /// Inspect or verify this device's signed journal
+    #[command(subcommand)]
+    Audit(AuditAction),
+    /// Install project hooks or manage approved commands
+    #[command(subcommand)]
+    Agent(Agent),
+    /// Create or restore a passphrase-encrypted offline backup
+    #[command(subcommand)]
+    Recovery(Recovery),
+    /// Display the device fingerprint or pair with a trusted device
+    #[command(subcommand)]
+    Device(Device),
+    /// Exchange signed changes with a relay
+    Sync {
+        /// Discard unsynced changes and accept the validated relay state
+        #[arg(long)]
+        accept_remote: bool,
+    },
+    /// Authorize a member using a verified pairing code
+    Grant {
+        member: String,
+        #[arg(long)]
+        code: String,
+        #[arg(long)]
+        fingerprint: String,
+        #[arg(long, value_enum, default_value = "injector")]
+        role: Access,
+    },
+    /// Remove a member and re-encrypt with a new data key
+    Revoke { member: String },
+    /// List member names, roles and fingerprints
+    Members,
+    /// Provision a short-lived injector for CI
+    #[command(subcommand)]
+    Machine(Machine),
+    /// Serve the relay behind a TLS reverse proxy
+    Serve {
+        #[arg(long, default_value = "127.0.0.1:7474")]
+        bind: SocketAddr,
+        #[arg(long)]
+        data: PathBuf,
+    },
+    #[cfg(target_os = "linux")]
+    /// Unlock a headless device in this kernel session for up to one hour
+    Unlock {
+        #[arg(long, default_value_t = 300)]
+        ttl: usize,
+    },
+    #[cfg(target_os = "linux")]
+    /// Revoke a cached headless session
+    Lock,
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+pub enum Access {
+    Admin,
+    Viewer,
+    Injector,
+}
+
+impl From<Access> for Role {
+    fn from(role: Access) -> Self {
+        match role {
+            Access::Admin => Self::Admin,
+            Access::Viewer => Self::Viewer,
+            Access::Injector => Self::Injector,
+        }
+    }
+}
+
+#[derive(Subcommand)]
+pub enum Machine {
+    /// Pipe stdout directly to a CI secret store
+    Issue {
+        name: String,
+        #[arg(long, default_value_t = 900)]
+        ttl: u32,
+    },
+}
+
+#[derive(Subcommand)]
+pub enum Device {
+    /// Show the fingerprint of both public keys
+    Show,
+    /// Publish a ten-minute code or approve a code from another device
+    Pair {
+        code: Option<String>,
+        #[arg(long, requires = "code")]
+        fingerprint: Option<String>,
+        #[arg(long, requires = "code")]
+        name: Option<String>,
+    },
+}
+
+#[derive(Subcommand)]
+pub enum Agent {
+    /// Merge deny rules and pre/post hooks into project settings
+    Guard {
+        #[arg(long, required = true)]
+        install: bool,
+    },
+    /// Approve an exact command for restricted execution
+    Allow {
+        #[arg(last = true, required = true)]
+        command: Vec<String>,
+    },
+    /// Withdraw approval from an exact command
+    Deny {
+        #[arg(last = true, required = true)]
+        command: Vec<String>,
+    },
+    #[command(hide = true)]
+    Hook {
+        #[arg(long)]
+        client: String,
+        #[arg(long)]
+        post: bool,
+    },
+}
+
+#[derive(Subcommand)]
+pub enum Recovery {
+    /// Save this environment to a new recovery file
+    Generate {
+        file: PathBuf,
+        #[arg(long)]
+        stdin: bool,
+    },
+    /// Recover into a new project in a directory without nexv.toml
+    Restore {
+        file: PathBuf,
+        #[arg(long)]
+        stdin: bool,
+    },
+}
+
+#[derive(Subcommand)]
+pub enum AuditAction {
+    Verify,
+    Log {
+        #[arg(long)]
+        project: Option<String>,
+        #[arg(long)]
+        environment: Option<String>,
+        #[arg(long)]
+        actor: Option<String>,
+        #[arg(long)]
+        variable: Option<String>,
+        /// Inclusive RFC 3339 timestamp
+        #[arg(long)]
+        since: Option<String>,
+        /// Inclusive RFC 3339 timestamp
+        #[arg(long)]
+        until: Option<String>,
+        #[arg(long, value_enum, default_value = "text")]
+        format: Output,
+    },
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+pub enum Output {
+    Text,
+    Jsonl,
+    Sarif,
+}

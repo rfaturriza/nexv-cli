@@ -1,0 +1,147 @@
+use crate::{MAX_ITEMS, storage};
+use anyhow::{Result, anyhow, ensure};
+use nexv_crypto::{PublicDevice, random};
+use serde::{Deserialize, Serialize};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    path::Path,
+};
+
+/// # Errors
+/// Accepts portable environment variable names, reserving NEXV's own prefix.
+pub fn validate_name(name: &str) -> Result<()> {
+    ensure!(
+        !name.is_empty()
+            && name.len() <= 128
+            && !name.as_bytes()[0].is_ascii_digit()
+            && name.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_')
+            && !name.to_ascii_uppercase().starts_with("NEXV_"),
+        "invalid or reserved variable name"
+    );
+    Ok(())
+}
+
+/// # Errors
+/// Rejects path separators, whitespace and unbounded environment names.
+pub fn validate_env(value: &str) -> Result<()> {
+    ensure!(
+        (1..=64).contains(&value.len())
+            && value
+                .bytes()
+                .all(|c| c.is_ascii_alphanumeric() || b"_-".contains(&c)),
+        "invalid environment or member name"
+    );
+    Ok(())
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, Eq, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Scope {
+    pub project_id: String,
+    pub environment: String,
+}
+
+impl Scope {
+    /// # Errors
+    /// Checks the canonical project identifier and environment.
+    pub fn validate(&self) -> Result<()> {
+        ensure!(
+            self.project_id.len() == 64
+                && self
+                    .project_id
+                    .bytes()
+                    .all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase()),
+            "invalid project identifier"
+        );
+        validate_env(&self.environment)
+    }
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Config {
+    pub format: u8,
+    pub project_id: String,
+    pub project_nonce: String,
+    pub owner: PublicDevice,
+    #[serde(default)]
+    pub required: BTreeMap<String, BTreeSet<String>>,
+}
+
+impl Config {
+    /// # Errors
+    /// Fails if OS randomness is unavailable.
+    pub fn new(owner: PublicDevice) -> Result<Self> {
+        let project_nonce = hex::encode(random::<16>()?);
+        Ok(Self {
+            format: 1,
+            project_id: Self::project_id(owner, &project_nonce),
+            project_nonce,
+            owner,
+            required: BTreeMap::new(),
+        })
+    }
+
+    #[must_use]
+    pub fn project_id(owner: PublicDevice, nonce: &str) -> String {
+        let mut hash = blake3::Hasher::new_derive_key("nexv/v1/project");
+        hash.update(owner.fingerprint().as_bytes());
+        hash.update(nonce.as_bytes());
+        hash.finalize().to_hex().to_string()
+    }
+
+    /// # Errors
+    /// Rejects malformed, oversized and unrecognized metadata.
+    pub fn parse(input: &[u8]) -> Result<Self> {
+        ensure!(input.len() <= 512 * 1024, "oversized nexv.toml");
+        let cfg: Self = toml::from_str(std::str::from_utf8(input)?)
+            .map_err(|_| anyhow!("invalid nexv.toml"))?;
+        cfg.validate()?;
+        Ok(cfg)
+    }
+
+    /// # Errors
+    /// Validates the project identity and per-environment schema.
+    pub fn validate(&self) -> Result<()> {
+        ensure!(
+            self.format == 1
+                && self.project_nonce.len() == 32
+                && hex::decode(&self.project_nonce).is_ok()
+                && self.project_id == Self::project_id(self.owner, &self.project_nonce),
+            "project identity mismatch or unsupported format"
+        );
+        for (env, names) in &self.required {
+            validate_env(env)?;
+            ensure!(names.len() <= MAX_ITEMS, "too many variables");
+            for name in names {
+                validate_name(name)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// # Errors
+    /// Returns an error for a missing or untrusted project file.
+    pub fn read(dir: &Path) -> Result<Self> {
+        Self::parse(&storage::read_limited(&dir.join("nexv.toml"), 512 * 1024)?)
+    }
+
+    /// # Errors
+    /// Writes metadata atomically and never replaces a file during initialization.
+    pub fn save(&self, dir: &Path, create: bool) -> Result<()> {
+        self.validate()?;
+        let data = toml::to_string_pretty(self)?;
+        ensure!(data.len() <= 512 * 1024, "project metadata exceeds limit");
+        storage::write_atomic(&dir.join("nexv.toml"), data.as_bytes(), create)
+    }
+
+    /// # Errors
+    /// Rejects invalid environment names.
+    pub fn scope(&self, env: &str) -> Result<Scope> {
+        validate_env(env)?;
+        Ok(Scope {
+            project_id: self.project_id.clone(),
+            environment: env.into(),
+        })
+    }
+}

@@ -1,0 +1,5 @@
+disallowed-methods = [
+  { path = "std::string::String::from_utf8", reason = "Borrow byte slices with str::from_utf8. Keep secret bytes in LockedBuffer." },
+  { path = "std::string::String::from_utf8_lossy", reason = "Lossy conversion can allocate an unprotected plaintext copy." },
+  { path = "std::string::String::from_utf8_unchecked", reason = "Never promote untrusted bytes to owned text." },
+]

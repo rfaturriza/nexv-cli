@@ -1,0 +1,28 @@
+[package]
+name = "nexv-keyring"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+nexv-crypto.workspace = true
+nexv-vault.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+zeroize.workspace = true
+rpassword = "7"
+[target.'cfg(target_os = "macos")'.dependencies]
+keyring = { version = "3.6", features = ["apple-native"] }
+[target.'cfg(target_os = "windows")'.dependencies]
+keyring = { version = "3.6", features = ["windows-native"] }
+[target.'cfg(target_os = "linux")'.dependencies]
+linux-keyutils = { version = "0.2.6", features = ["std"] }
+keyring = { version = "3.6", features = ["sync-secret-service", "crypto-rust", "vendored"] }
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

@@ -1,0 +1,120 @@
+//! Conservative caller attribution and opt-in project hooks.
+mod hooks;
+pub use hooks::{install, respond};
+
+use std::path::Path;
+use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System};
+
+#[derive(Default, Debug)]
+pub struct Caller {
+    pub parents: Vec<(u32, String)>,
+    pub restricted: bool,
+}
+
+fn agent(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    [
+        "codex",
+        "claude",
+        "cursor",
+        "windsurf",
+        "antigravity",
+        "mcp",
+        "gemini-cli",
+    ]
+    .iter()
+    .any(|tag| lower.contains(tag))
+}
+
+impl Caller {
+    /// Detection is additive. Missing process information cannot clear a marker.
+    #[must_use]
+    pub fn inspect() -> Self {
+        let mut caller = Self {
+            parents: vec![],
+            restricted: [
+                "NEXV_AGENT",
+                "CODEX_THREAD_ID",
+                "CODEX_SANDBOX",
+                "CLAUDECODE",
+                "CLAUDE_CODE_ENTRYPOINT",
+                "CURSOR_AGENT",
+                "CURSOR_TRACE_ID",
+                "WINDSURF_AGENT",
+                "ANTIGRAVITY_AGENT",
+                "MCP_SESSION_ID",
+            ]
+            .iter()
+            .any(|key| std::env::var_os(key).is_some()),
+        };
+        let mut system = System::new();
+        let own = Pid::from_u32(std::process::id());
+        let mut pid = own;
+        for _ in 0..48 {
+            system.refresh_processes_specifics(
+                ProcessesToUpdate::Some(&[pid]),
+                true,
+                ProcessRefreshKind::nothing(),
+            );
+            let Some(process) = system.process(pid) else {
+                caller.restricted = true;
+                return caller;
+            };
+            if pid != own {
+                let name = process.name().to_string_lossy();
+                caller.restricted |= agent(&name) || name.is_empty();
+                caller.parents.push((pid.as_u32(), name.into_owned()));
+            }
+            if pid.as_u32() <= 1 {
+                return caller;
+            }
+            let Some(parent) = process.parent() else {
+                caller.restricted = true;
+                return caller;
+            };
+            if parent.as_u32() == 0 {
+                return caller;
+            }
+            pid = parent;
+        }
+        caller.restricted = true;
+        caller
+    }
+}
+
+/// A second check for commands which should never be approved for injection
+/// by an agent. The exact positive allowlist is held in the signed vault.
+#[must_use]
+pub fn unsafe_command(argv: &[String]) -> bool {
+    let Some(first) = argv.first() else {
+        return true;
+    };
+    let name = Path::new(first)
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    matches!(
+        name.as_str(),
+        "" | "env"
+            | "printenv"
+            | "set"
+            | "export"
+            | "echo"
+            | "nexv"
+            | "powershell"
+            | "pwsh"
+            | "cmd"
+            | "sh"
+            | "bash"
+            | "zsh"
+            | "fish"
+            | "dash"
+            | "csh"
+    ) || argv.iter().skip(1).any(|arg| {
+        matches!(
+            arg.as_str(),
+            "-c" | "-e" | "-p" | "--eval" | "--print" | "-Command"
+        )
+    })
+}

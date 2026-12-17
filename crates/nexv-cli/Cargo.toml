@@ -1,0 +1,36 @@
+[package]
+name = "nexv-cli"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "nexv"
+path = "src/main.rs"
+
+[dependencies]
+anyhow.workspace = true
+base64.workspace = true
+blake3.workspace = true
+clap.workspace = true
+hex.workspace = true
+nexv-crypto.workspace = true
+nexv-keyring.workspace = true
+nexv-vault.workspace = true
+nexv-audit.workspace = true
+nexv-agent-guard.workspace = true
+nexv-runner.workspace = true
+nexv-sync.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+time.workspace = true
+zeroize.workspace = true
+
+
+[dev-dependencies]
+tempfile.workspace = true
+rusqlite.workspace = true
+
+[lints]
+workspace = true

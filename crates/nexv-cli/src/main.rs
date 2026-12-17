@@ -1,0 +1,168 @@
+mod journal;
+mod options;
+mod project;
+mod recovery;
+mod team;
+#[cfg(test)]
+mod tests;
+
+use anyhow::{Context, Result, ensure};
+use clap::Parser;
+use nexv_agent_guard::Caller;
+use nexv_audit::{Audit, Event};
+use nexv_crypto::Identity;
+use nexv_vault::{Repository, Scope, storage};
+use options::{Action, Agent, Cli, Device, Recovery};
+use std::{io, path::Path};
+
+struct Session {
+    root: std::path::PathBuf,
+    env: String,
+    url: Option<String>,
+    identity: Identity,
+    machine: bool,
+    caller: Caller,
+    audit: Audit,
+    repo: Repository,
+}
+
+impl Session {
+    fn record(
+        &mut self,
+        scope: &Scope,
+        action: &str,
+        variables: Vec<String>,
+        command: Option<&str>,
+    ) -> Result<()> {
+        let actor = if self.machine {
+            "machine"
+        } else if self.caller.restricted {
+            "ai_agent"
+        } else {
+            "human"
+        };
+        let mut event = Event::new(scope, action, actor, self.identity.public())?;
+        event.parents.clone_from(&self.caller.parents);
+        event.variables = variables;
+        event.executable = command
+            .and_then(|v| Path::new(v).file_name())
+            .and_then(|v| v.to_str())
+            .map(str::to_owned);
+        self.audit
+            .append(&self.identity, &event)
+            .context("cannot commit audit event, access cancelled")
+    }
+}
+
+fn execute(cli: Cli, root: &Path, dir: &Path, caller: Caller) -> Result<i32> {
+    let action = cli.action;
+    nexv_vault::validate_env(&cli.env)?;
+    ensure!(
+        !caller.restricted
+            || matches!(
+                action,
+                Action::List | Action::Run { .. } | Action::Audit(_) | Action::Device(Device::Show)
+            ),
+        "agent session restricted to approved execution and metadata"
+    );
+    ensure!(!dir.starts_with(root), "keep NEXV data outside the project");
+    #[cfg(target_os = "linux")]
+    match action {
+        Action::Unlock { ttl } => {
+            nexv_keyring::unlock(dir, cli.passphrase_stdin, ttl)?;
+            return Ok(0);
+        }
+        Action::Lock => {
+            nexv_keyring::lock(dir)?;
+            return Ok(0);
+        }
+        _ => {}
+    }
+    let bootstrap = nexv_sync::machine::identity()?;
+    let machine = bootstrap.is_some();
+    ensure!(
+        !machine
+            || matches!(
+                action,
+                Action::Run { .. }
+                    | Action::Sync {
+                        accept_remote: false
+                    }
+                    | Action::Audit(_)
+            ),
+        "CI identity restricted to sync, run and audit"
+    );
+    let creating = matches!(
+        action,
+        Action::Init
+            | Action::Device(Device::Pair { code: None, .. })
+            | Action::Recovery(Recovery::Restore { .. })
+    );
+    let guard = storage::private_file(&dir.join("operation.lock"))?;
+    guard.lock()?;
+    let first = !dir.join("device.json").try_exists()?;
+    let identity = if let Some(id) = bootstrap {
+        id
+    } else {
+        nexv_keyring::open(
+            dir,
+            nexv_keyring::Options {
+                headless: cli.headless,
+                passphrase_stdin: cli.passphrase_stdin,
+            },
+            creating,
+        )?
+    };
+    let mut audit = Audit::open(dir, &identity, (first && creating) || machine)?;
+    if let Action::Audit(cmd) = action {
+        journal::show(&mut audit, cmd)?;
+        return Ok(0);
+    }
+    if matches!(action, Action::Device(Device::Show)) {
+        println!("{}", identity.public().fingerprint());
+        return Ok(0);
+    }
+    let session = Session {
+        root: root.to_owned(),
+        env: cli.env,
+        url: cli.url.or_else(|| std::env::var("NEXV_SYNC_URL").ok()),
+        caller,
+        identity,
+        machine,
+        audit,
+        repo: Repository::open(dir)?,
+    };
+    session.project(action, guard)
+}
+
+fn run() -> Result<i32> {
+    let cli = Cli::parse();
+    if let Action::Agent(Agent::Hook { client, post }) = &cli.action {
+        nexv_agent_guard::respond(client, *post, io::stdin().lock(), io::stdout().lock())?;
+        return Ok(0);
+    }
+    nexv_crypto::harden_process()?;
+    let caller = Caller::inspect();
+    if let Action::Serve { bind, data } = &cli.action {
+        ensure!(
+            !caller.restricted,
+            "relay management requires an interactive administrator"
+        );
+        nexv_sync::Relay::open(data)?.serve(*bind)?;
+        return Ok(0);
+    }
+    let root = std::env::current_dir()?.canonicalize()?;
+    let dir = storage::data_dir()?;
+    execute(cli, &root, &dir, caller)
+}
+
+fn main() {
+    let code = match run() {
+        Ok(code) => code,
+        Err(err) => {
+            eprintln!("nexv: {err:#}");
+            1
+        }
+    };
+    std::process::exit(code)
+}

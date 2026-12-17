@@ -1,0 +1,4 @@
+# example
+export API_KEY='synthetic'
+VALUE="two\nlines" # comment
+EMPTY=

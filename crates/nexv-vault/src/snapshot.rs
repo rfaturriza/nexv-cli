@@ -1,0 +1,278 @@
+use crate::{MAX_ITEMS, MAX_TOTAL, MAX_VALUE, Scope, validate_env, validate_name};
+use anyhow::{Context, Result, ensure};
+use base64::{Engine, engine::general_purpose::STANDARD};
+use nexv_crypto::{Identity, LockedBuffer, PublicDevice, Sealed, WrappedKey, generate_key};
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, BTreeSet};
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum Role {
+    Admin,
+    Viewer,
+    Injector,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Member {
+    pub device: PublicDevice,
+    pub role: Role,
+    /// Set only for short-lived CI identities.
+    pub expires: Option<i64>,
+    pub wrapped: WrappedKey,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Item {
+    pub version: u64,
+    pub sealed: Sealed,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Snapshot {
+    pub scope: Scope,
+    pub epoch: u64,
+    /// Monotonic across removals, imports, and rotation.
+    pub counter: u64,
+    pub members: BTreeMap<String, Member>,
+    pub items: BTreeMap<String, Item>,
+    /// Exact argv digests. Command arguments can themselves be sensitive.
+    pub allowed: BTreeSet<String>,
+}
+
+fn wrap_context(
+    scope: &Scope,
+    epoch: u64,
+    name: &str,
+    device: PublicDevice,
+    role: Role,
+    expires: Option<i64>,
+) -> Result<Vec<u8>> {
+    Ok(serde_json::to_vec(&(
+        "nexv/v1/member",
+        scope,
+        epoch,
+        name,
+        device,
+        role,
+        expires,
+    ))?)
+}
+
+/// # Errors
+/// Rejects empty commands, NUL bytes and missing executable names.
+pub fn command_digest(argv: &[String]) -> Result<String> {
+    ensure!(
+        argv.first().is_some_and(|v| !v.is_empty()) && argv.iter().all(|s| !s.contains('\0')),
+        "invalid command"
+    );
+    Ok(blake3::hash(&serde_json::to_vec(&("nexv/v1/run", argv))?)
+        .to_hex()
+        .to_string())
+}
+
+impl Snapshot {
+    /// # Errors
+    /// Fails if generating or wrapping the first data key fails.
+    pub fn create(scope: Scope, owner: PublicDevice) -> Result<Self> {
+        scope.validate()?;
+        let key = generate_key()?;
+        let mut state = Self {
+            scope,
+            epoch: 1,
+            counter: 0,
+            members: BTreeMap::new(),
+            items: BTreeMap::new(),
+            allowed: BTreeSet::new(),
+        };
+        state.grant(&key, "owner", owner, Role::Admin, None)?;
+        Ok(state)
+    }
+
+    /// # Errors
+    /// Enforces structural limits before accepting local or synchronized data.
+    pub fn validate(&self) -> Result<()> {
+        self.scope.validate()?;
+        ensure!(
+            self.epoch > 0
+                && self.members.len() <= 256
+                && self.members.values().any(|m| m.role == Role::Admin),
+            "invalid member set"
+        );
+        let mut devices = BTreeSet::new();
+        for (name, member) in &self.members {
+            validate_env(name)?;
+            ensure!(
+                devices.insert(member.device.signing)
+                    && (member.expires.is_none() || member.role == Role::Injector),
+                "invalid device assignment"
+            );
+        }
+        ensure!(
+            self.allowed.len() <= 256
+                && self
+                    .allowed
+                    .iter()
+                    .all(|arg| arg.len() == 64 && hex::decode(arg).is_ok()),
+            "invalid execution policy"
+        );
+        ensure!(self.items.len() <= MAX_ITEMS, "too many variables");
+        let mut total = 0;
+        let mut names = BTreeSet::new();
+        let mut versions = BTreeSet::new();
+        let mut nonces = BTreeSet::new();
+        for (name, item) in &self.items {
+            validate_name(name)?;
+            ensure!(
+                names.insert(name.to_ascii_uppercase()),
+                "ambiguous variable casing"
+            );
+            ensure!(
+                item.version > 0 && item.version <= self.counter && versions.insert(item.version),
+                "invalid item version"
+            );
+            ensure!(nonces.insert(item.sealed.nonce), "repeated nonce");
+            ensure!(
+                item.sealed.ciphertext.len() <= MAX_VALUE.div_ceil(3) * 4,
+                "oversized ciphertext"
+            );
+            let len = STANDARD.decode(&item.sealed.ciphertext)?.len();
+            total += len;
+            ensure!(
+                len <= MAX_VALUE && total <= MAX_TOTAL,
+                "environment size limit exceeded"
+            );
+        }
+        Ok(())
+    }
+
+    /// # Errors
+    /// Fails for a revoked, expired or unknown identity.
+    pub fn member(&self, device: PublicDevice, now: i64) -> Result<(&str, &Member)> {
+        let (name, member) = self
+            .members
+            .iter()
+            .find(|(_, m)| m.device == device)
+            .context("device has no access to this environment")?;
+        ensure!(
+            member.expires.is_none_or(|end| now < end),
+            "machine identity expired"
+        );
+        Ok((name, member))
+    }
+
+    /// # Errors
+    /// Requires a valid key envelope for this device, role and scope.
+    pub fn unlock(&self, identity: &Identity, now: i64) -> Result<LockedBuffer> {
+        let (name, m) = self.member(identity.public(), now)?;
+        identity.unwrap_key(
+            &m.wrapped,
+            &wrap_context(&self.scope, self.epoch, name, m.device, m.role, m.expires)?,
+        )
+    }
+
+    fn aad(&self, name: &str, version: u64) -> Result<Vec<u8>> {
+        Ok(serde_json::to_vec(&(
+            "nexv/v1/item",
+            &self.scope,
+            self.epoch,
+            name,
+            version,
+        ))?)
+    }
+
+    /// # Errors
+    /// Fails if the item is missing or fails authentication.
+    pub fn read(&self, key: &LockedBuffer, name: &str) -> Result<LockedBuffer> {
+        let item = self.items.get(name).context("variable not found")?;
+        item.sealed.open(key, &self.aad(name, item.version)?)
+    }
+
+    /// # Errors
+    /// Rejects invalid variables and encryption failures. Validate the entire
+    /// batch before saving so an import never commits a partial result.
+    pub fn put(&mut self, key: &LockedBuffer, name: &str, value: &[u8]) -> Result<()> {
+        validate_name(name)?;
+        ensure!(
+            value.len() <= MAX_VALUE && !value.contains(&0) && std::str::from_utf8(value).is_ok(),
+            "invalid environment value"
+        );
+        let version = self.counter.checked_add(1).context("version overflow")?;
+        let sealed = Sealed::seal(key, &self.aad(name, version)?, value)?;
+        self.items.insert(name.into(), Item { version, sealed });
+        self.counter = version;
+        Ok(())
+    }
+
+    /// # Errors
+    /// Fails if a name or device is already assigned, or wrapping fails.
+    pub fn grant(
+        &mut self,
+        key: &LockedBuffer,
+        name: &str,
+        device: PublicDevice,
+        role: Role,
+        expires: Option<i64>,
+    ) -> Result<()> {
+        validate_env(name)?;
+        ensure!(
+            self.members.len() < 256
+                && !self.members.contains_key(name)
+                && self
+                    .members
+                    .values()
+                    .all(|m| m.device.signing != device.signing
+                        && m.device.wrapping != device.wrapping),
+            "duplicate member or device"
+        );
+        ensure!(
+            expires.is_none() || role == Role::Injector,
+            "machine must use injector role"
+        );
+        let wrapped = device.wrap(
+            key,
+            &wrap_context(&self.scope, self.epoch, name, device, role, expires)?,
+        )?;
+        self.members.insert(
+            name.to_owned(),
+            Member {
+                device,
+                role,
+                expires,
+                wrapped,
+            },
+        );
+        Ok(())
+    }
+
+    /// Rotate into an independent snapshot. The old one survives any error.
+    ///
+    /// # Errors
+    /// Rejects missing members, loss of all admins and failed re-encryption.
+    pub fn revoke(&self, key: &LockedBuffer, name: &str) -> Result<Self> {
+        ensure!(self.members.contains_key(name), "member not found");
+        let new_key = generate_key()?;
+        let mut next = Self {
+            scope: self.scope.clone(),
+            epoch: self.epoch.checked_add(1).context("epoch overflow")?,
+            counter: self.counter,
+            items: BTreeMap::new(),
+            members: BTreeMap::new(),
+            allowed: self.allowed.clone(),
+        };
+        for (label, member) in &self.members {
+            if name != label {
+                next.grant(&new_key, label, member.device, member.role, member.expires)?;
+            }
+        }
+        for variable in self.items.keys() {
+            let plaintext = self.read(key, variable)?;
+            next.put(&new_key, variable, plaintext.expose())?;
+        }
+        next.validate()?;
+        Ok(next)
+    }
+}

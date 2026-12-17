@@ -1,0 +1,20 @@
+//! Signed, encrypted environment replication.
+mod client;
+pub mod machine;
+mod protocol;
+mod relay;
+#[cfg(test)]
+mod tests;
+use anyhow::Result;
+pub use client::Client;
+pub use protocol::{Invitation, Packet, Project};
+pub use relay::Relay;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+/// # Errors
+/// Requires a clock after the Unix epoch.
+pub fn now() -> Result<i64> {
+    Ok(i64::try_from(
+        SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs(),
+    )?)
+}

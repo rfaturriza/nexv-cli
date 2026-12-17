@@ -1,0 +1,15 @@
+//! Project contracts, authenticated snapshots and private local storage.
+mod config;
+mod repository;
+mod snapshot;
+
+pub use repository::{Cache, Head, Repository};
+pub use snapshot::{Item, Member, Role, Snapshot, command_digest};
+mod dotenv;
+pub mod storage;
+
+pub use config::{Config, Scope, validate_env, validate_name};
+pub use dotenv::{ImportFile, parse_dotenv};
+pub const MAX_ITEMS: usize = 256;
+pub const MAX_VALUE: usize = 64 * 1024;
+pub const MAX_TOTAL: usize = 256 * 1024;
