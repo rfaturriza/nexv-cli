@@ -7,6 +7,11 @@ resolver = "3"
 version = "0.1.0"
 edition = "2024"
 rust-version = "1.90"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/rfaturriza/nexv-cli"
+homepage = "https://github.com/rfaturriza/nexv-cli"
+description = "Single-binary zero-knowledge secret manager and AI-agent credential firewall"
+readme = "README.md"
 publish = false
 
 [workspace.dependencies]

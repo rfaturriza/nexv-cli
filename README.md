@@ -1,0 +1,137 @@
+# NEXV CLI
+
+Single-binary secret manager and AI-agent credential firewall written in Rust. NEXV replaces plaintext `.env` files with runtime memory injection, OS keyring custody, locked memory (`mlock` / `VirtualLock` + `zeroize`), streaming output redaction, tamper-evident local audit logging, and zero-knowledge relay synchronization.
+
+## Architecture
+
+```mermaid
+flowchart LR
+    Keyring["OS Keyring / Argon2id Headless"] -->|32B Seed| Identity["Ed25519 + X25519 Identity"]
+    Identity -->|HPKE Unwrap| DEK["256-bit Environment DEK"]
+    Vault["SQLite Vault (WAL, 0600)"] -->|AES-256-GCM + AAD| DEK
+    DEK -->|LockedBuffer| Runner["nexv run Supervisor"]
+    Audit["BLAKE3 + Ed25519 Write-Ahead Log"] -->|Must Commit First| Runner
+    Runner -->|Redacted stdout/stderr| Terminal["Developer / AI Agent"]
+    Identity -->|Signed Ciphertext Delta + OIDC JWT| Relay["nexv serve Zero-Knowledge Relay"]
+```
+
+## Security Guarantees
+
+- **Zero plaintext `.env` files on disk**: Project repositories contain only `nexv.toml` (project identity and required variable schema). Encrypted state lives outside the repo in a `0700` data directory (`NEXV_HOME` or OS local data dir).
+- **Hardened secret memory**: Secrets and keys live in page-aligned `LockedBuffer` mappings (`mlock` on Unix, `VirtualLock` on Windows) wiped with `zeroize` before unmapping. Core dumps are disabled (`RLIMIT_CORE = 0`, `PR_SET_DUMPABLE = 0` on Linux, `PT_DENY_ATTACH` on macOS release builds).
+- **AI-agent firewall**: Parent process inspection and pre/post tool hooks block `nexv get`, `nexv recovery`, `nexv revoke`, `printenv`, `env`, shells, and `.env` reads when invoked by coding agents (Claude Code, Codex, Cursor, Windsurf, Antigravity, MCP runners). Only explicitly allowed commands (`nexv agent allow -- <cmd>`) execute under `nexv run`.
+- **Streaming DFA redaction**: Child `stdout` and `stderr` are scanned across chunk boundaries using a literal-prefilter-disabled DFA (`aho-corasick`) with sliding holdback window. Raw, Base64 (standard & URL-safe, padded & unpadded), and percent-encoded variants (`>= 6` bytes) are replaced with `<redacted:KEY_NAME>`.
+- **Tamper-evident local audit**: Every secret read, write, sync, and execution writes a BLAKE3 hash-chained, Ed25519-signed entry to `audit-<fingerprint>.sqlite` before any decryption or child spawn proceeds.
+- **Zero-knowledge cloud sync & OIDC Policy Gate**: `nexv serve` stores only signed commits, HPKE-wrapped DEKs, and AES-256-GCM ciphertexts. Optional OIDC policies bind `iss`, `sub`, and `aud` claims (verified via JWKS `RS256`/`RS384`/`RS512`/`ES256`/`ES384`) into each machine injector's wrapped DEK context.
+
+## Measured Release SLAs
+
+Measured in `--release` on Apple Silicon (macOS):
+
+- **Stream redaction throughput (20 distinct 32-byte secrets, 32 MiB stream)**: `651.43 MB/s` (workspace suite) / `825.92 MB/s` (isolated crate benchmark) against `>= 500 MB/s` SLA.
+- **Local `nexv run` execution overhead (20-run average)**: `4.28 ms` against `< 10 ms` SLA.
+
+## Installation
+
+### Homebrew (macOS & Linux)
+
+```sh
+brew install rfaturriza/tap/nexv
+```
+
+### Scoop & WinGet (Windows)
+
+```powershell
+scoop bucket add rfaturriza https://github.com/rfaturriza/scoop-bucket
+scoop install nexv
+# or
+winget install rfaturriza.nexv
+```
+
+### Debian / Ubuntu & RHEL / Fedora
+
+Download `.deb` or `.rpm` packages from [GitHub Releases](https://github.com/rfaturriza/nexv-cli/releases).
+
+### Build from Source
+
+```sh
+cargo build --release --locked --bin nexv
+```
+
+## Quickstart
+
+```sh
+# 1. Initialize device identity in OS Keyring and project metadata
+nexv init
+
+# 2. Import an existing .env file and overwrite/delete the plaintext source
+nexv import .env --shred
+
+# 3. Store or update a secret interactively (or via --stdin)
+nexv set API_KEY
+
+# 4. Run a command with secrets injected in child memory and redacted output
+nexv run -- cargo test
+
+# 5. Install AI coding agent guard hooks and approve safe agent commands
+nexv agent guard --install
+nexv agent allow -- cargo test
+
+# 6. Verify the local cryptographic audit journal
+nexv audit verify
+nexv audit log --format jsonl
+```
+
+## Team Sync, Pairing & CI/CD OIDC
+
+```sh
+# Start the zero-knowledge relay behind a TLS reverse proxy (Caddy/Nginx)
+nexv serve --bind 127.0.0.1:7474 --workers 4 --rate-limit 120 --data /var/lib/nexv
+
+# On a new device, publish a 10-minute pairing code
+nexv --url https://relay.example.com device pair
+
+# On an admin device, grant access after verifying fingerprint out of band
+nexv --env prod --url https://relay.example.com grant alice --code <CODE> --fingerprint <FP> --role injector
+
+# Revoke a member and rotate the environment DEK locally + push epoch bump
+nexv --env prod --url https://relay.example.com revoke alice
+```
+
+### GitHub Actions & GitLab CI (Zero-Knowledge OIDC Policy Gate)
+
+Issue a TTL-bounded machine injector pinned to a repository OIDC subject and audience:
+
+```sh
+nexv --env prod --url https://relay.example.com machine issue github-prod \
+  --ttl 3600 \
+  --oidc-issuer https://token.actions.githubusercontent.com \
+  --oidc-subject "repo:rfaturriza/nexv-cli:environment:prod" \
+  --oidc-audience "https://relay.example.com" > machine-seed.hex
+```
+
+Store `NEXV_MACHINE` in CI secrets, set `NEXV_SYNC_URL` and `NEXV_OIDC_AUDIENCE`, grant `id-token: write`, and run:
+
+```yaml
+- uses: rfaturriza/nexv-cli/actions/setup-nexv@v1
+- run: nexv --env prod run -- ./deploy.sh
+  env:
+    NEXV_MACHINE: ${{ secrets.NEXV_MACHINE }}
+    NEXV_SYNC_URL: https://relay.example.com
+    NEXV_OIDC_AUDIENCE: https://relay.example.com
+```
+
+NEXV also supports HashiCorp Vault JWT auth via `NEXV_OIDC_VAULT_URL`, `NEXV_OIDC_ROLE`, and `NEXV_OIDC_PATH`, as well as explicit `--headless` passphrase mode (`nexv unlock --ttl 300` / `nexv lock` on Linux kernel keyutils).
+
+## Self-Hosting the Sync Relay
+
+See [`Dockerfile`](Dockerfile), [`deploy/nexv-relay.service`](deploy/nexv-relay.service), and [`deploy/Caddyfile.example`](deploy/Caddyfile.example) for non-root container and systemd deployments behind TLS termination.
+
+## Security & Whitepaper
+
+- Vulnerability reporting & threat model: [`SECURITY.md`](SECURITY.md)
+- Cryptographic & systems specification: [`docs/SECURITY-WHITEPAPER.md`](docs/SECURITY-WHITEPAPER.md)
+
+## License
+
+Dual-licensed under [`MIT`](LICENSE-MIT) or [`Apache-2.0`](LICENSE-APACHE).
