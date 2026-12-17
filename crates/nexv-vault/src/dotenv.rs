@@ -236,7 +236,9 @@ mod tests {
         #[cfg(windows)]
         {
             // Windows File::try_lock() enforces mandatory locking against concurrent writes.
-            assert!(fs::write(&path, b"KEY=tampered\n").is_err());
+            let mut other = fs::OpenOptions::new().write(true).open(&path)?;
+            assert!(other.write_all(b"KEY=tampered\n").is_err());
+            drop(other);
             drop(import);
 
             let unlocked = ImportFile::open(&path, false)?;
