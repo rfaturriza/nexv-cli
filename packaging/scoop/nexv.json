@@ -1,16 +1,16 @@
 {
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Single-binary zero-knowledge secret manager and AI-agent credential firewall",
   "homepage": "https://github.com/rfaturriza/nexv-cli",
   "license": "MIT|Apache-2.0",
   "architecture": {
     "64bit": {
-      "url": "https://github.com/rfaturriza/nexv-cli/releases/download/v1.0.0/nexv-v1.0.0-x86_64-pc-windows-msvc.zip",
-      "hash": "1c344cdf2f95fc0ccc5efaa3fcc62dcfb4815ff37f767414f4b8e76ec2821f3e"
+      "url": "https://github.com/rfaturriza/nexv-cli/releases/download/v1.1.0/nexv-v1.1.0-x86_64-pc-windows-msvc.zip",
+      "hash": "9b6a262d3cbe0802992ddb8a237ac78c9b282643b21d5a0273480894e7d20dd2"
     },
     "arm64": {
-      "url": "https://github.com/rfaturriza/nexv-cli/releases/download/v1.0.0/nexv-v1.0.0-aarch64-pc-windows-msvc.zip",
-      "hash": "76c4db05cc649e149d35c8cd65d8c9ea1bb7ed6f58d43e328c906484e4b4f59a"
+      "url": "https://github.com/rfaturriza/nexv-cli/releases/download/v1.1.0/nexv-v1.1.0-aarch64-pc-windows-msvc.zip",
+      "hash": "61c240d09c38f9c9f78c9063fd70ee80a57de2b643b8669363628715f4005c51"
     }
   },
   "bin": "nexv.exe",
