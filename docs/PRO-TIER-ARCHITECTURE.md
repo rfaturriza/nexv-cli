@@ -17,7 +17,7 @@ Neither the Free Tier nor paid Pro / Team tiers ever receive plaintext secrets, 
 
 | Capability | Local Offline | Hosted Free Tier | Hosted Pro Tier | Hosted Team Tier |
 | --- | --- | --- | --- | --- |
-| Default price | `$0` (no cloud) | `$0` | Paid upgrade (Stripe-backed) | Paid upgrade (Stripe-backed) |
+| Default price | `$0` (no cloud) | `$0` | `$9/mo` (`$90/yr`) | `$29/mo` (`$290/yr`) |
 | Cryptography | `v2-pq-hybrid` (`X25519 + ML-KEM-768`) | `v2-pq-hybrid` + `Ed25519 + ML-DSA-65` | Same | Same |
 | Commits / `(project, env)` | Unlimited (local SQLite) | `250` *(squashable via `nexv vault compact`)* | `5,000` | `25,000` |
 | Storage / `(project, env)` | Unlimited local disk | `5 MiB` (`5,242,880` B) | `50 MiB` (`52,428,800` B) | `250 MiB` (`262,144,000` B) |
@@ -29,6 +29,8 @@ Neither the Free Tier nor paid Pro / Team tiers ever receive plaintext secrets, 
 | CI/CD OIDC Policy Gate | N/A | Supported (GitHub / GitLab / K8s) | Supported | Supported |
 
 > **Staying on Free Tier Indefinitely:** Owner admins can run `nexv vault compact` at any time (and `nexv doctor` warns automatically when a scope reaches `>= 80%` of `max_commits_per_scope`) to atomically squash remote history into 1 owner-signed `nexv/v2/checkpoint` commit without mutating secrets or epoch.
+>
+> **Published Pricing & Legal Policies:** Public tier pricing, cancellation rules, and 14-day refund details are published at [`rfaturriza.my.id/nexv#pricing`](https://rfaturriza.my.id/nexv#pricing), [`/terms`](https://rfaturriza.my.id/terms), [`/privacy`](https://rfaturriza.my.id/privacy), and [`/refund`](https://rfaturriza.my.id/refund).
 
 ---
 
