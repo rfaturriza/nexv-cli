@@ -28,7 +28,7 @@ import {
 	verifyMlDsa65,
 } from "../src/crypto.ts";
 import { resolveScopeQuotas } from "../src/entitlements.ts";
-import { verifyJwt, type JwkRecord, type JwksProvider } from "../src/oidc.ts";
+import { HttpJwksProvider, verifyJwt, type JwkRecord, type JwksProvider } from "../src/oidc.ts";
 import { handleStripeWebhook } from "../src/stripe.ts";
 import {
 	type Commit,
@@ -773,6 +773,23 @@ describe("Cloudflare Worker + Durable Object Relay Protocol", () => {
 
 		const noneAlg = `${b64u(utf8Bytes(JSON.stringify({ alg: "none", kid: "test-ec-1" })))}.${b64u(utf8Bytes(JSON.stringify({ iss: policy.issuer, sub: policy.subject, aud: policy.audience, exp: nowSec + 300 })))}.sig`;
 		await expect(verifyJwt(noneAlg, policy, provider, nowSec)).rejects.toThrow();
+
+		// HttpJwksProvider rejects 302 redirects via redirect: "manual" without throwing HTTP 500
+		const origFetch = globalThis.fetch;
+		try {
+			globalThis.fetch = (async (_input, init) => {
+				expect(init?.redirect).toBe("manual");
+				return new Response(null, {
+					status: 302,
+					headers: { location: "https://redirect.example.com" },
+				});
+			}) as typeof fetch;
+			await expect(
+				new HttpJwksProvider().getKeys("https://token.actions.githubusercontent.com", false),
+			).rejects.toMatchObject({ httpStatus: 401 });
+		} finally {
+			globalThis.fetch = origFetch;
+		}
 	});
 
 	it("compacts multi-commit history into 1 owner-signed checkpoint commit and serves fresh pulls", async () => {

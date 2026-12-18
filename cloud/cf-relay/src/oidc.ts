@@ -69,12 +69,17 @@ function decodeBase64Url(encoded: string, label: string): Uint8Array<ArrayBuffer
 }
 
 async function fetchJsonCapped(url: string): Promise<unknown> {
-	const resp = await fetch(url, {
-		method: "GET",
-		redirect: "error",
-		signal: AbortSignal.timeout(10_000),
-	});
-	if (!resp.ok || !resp.body) {
+	let resp: Response;
+	try {
+		resp = await fetch(url, {
+			method: "GET",
+			redirect: "manual",
+			signal: AbortSignal.timeout(10_000),
+		});
+	} catch {
+		throw new ProtocolError(401, "unauthorized", "OIDC metadata fetch failed");
+	}
+	if (resp.status !== 200 || !resp.body) {
 		throw new ProtocolError(401, "unauthorized", "OIDC metadata fetch failed");
 	}
 	const reader = resp.body.getReader();
