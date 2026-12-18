@@ -7,7 +7,7 @@ use nexv_crypto::{
 use nexv_vault::storage;
 use std::path::Path;
 
-fn name(public: PublicDevice) -> String {
+fn name(public: &PublicDevice) -> String {
     format!("nexv-v1-{}", public.fingerprint())
 }
 
@@ -28,9 +28,9 @@ pub fn unlock(dir: &Path, stdin: bool, ttl: usize) -> Result<()> {
     let password = passphrase("Device passphrase: ", stdin, false)?;
     let key = derive_recovery_key(&password, &protected.salt)?;
     let seed = protected.seed.open(&key, DEVICE_AAD)?;
-    verified(&seed, record.public)?;
+    verified(&seed, &record.public)?;
     let session = generate_key()?;
-    let label = name(record.public);
+    let label = name(&record.public);
     let entry = ring()?.add_key(&label, session.expose())?;
     // Only store a usable encrypted session after the kernel accepted the TTL.
     let result = (|| -> Result<()> {
@@ -53,7 +53,7 @@ pub fn unlock(dir: &Path, stdin: bool, ttl: usize) -> Result<()> {
     result
 }
 
-pub(super) fn load(dir: &Path, public: PublicDevice) -> Result<Option<LockedBuffer>> {
+pub(super) fn load(dir: &Path, public: &PublicDevice) -> Result<Option<LockedBuffer>> {
     let path = dir.join("session.json");
     if !path.try_exists()? {
         return Ok(None);
@@ -81,7 +81,7 @@ pub fn lock(dir: &Path) -> Result<()> {
     if path.try_exists()? {
         std::fs::remove_file(path)?;
     }
-    if let Ok(entry) = ring()?.search(&name(record.public)) {
+    if let Ok(entry) = ring()?.search(&name(&record.public)) {
         entry.revoke()?;
     }
     Ok(())

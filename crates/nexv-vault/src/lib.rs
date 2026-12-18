@@ -3,6 +3,7 @@ mod config;
 mod repository;
 mod snapshot;
 
+pub use nexv_crypto::AlgSuite;
 pub use repository::{Cache, Head, Repository};
 pub use snapshot::{Item, Member, OidcPolicy, Role, Snapshot, command_digest};
 mod dotenv;

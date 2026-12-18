@@ -159,6 +159,8 @@ fn restricted_commands_fail_before_opening_identity() -> Result<()> {
         vec!["revoke", "dev"],
         vec!["recovery", "generate", "kit"],
         vec!["agent", "guard", "--install"],
+        vec!["vault", "upgrade", "--pq"],
+        vec!["audit", "checkpoint"],
         vec!["init"],
     ] {
         let cli = Cli::try_parse_from(std::iter::once("nexv").chain(args))?;
@@ -257,5 +259,78 @@ fn local_run_startup_latency_benchmark() -> Result<()> {
         avg_ms < 25.0,
         "average local run latency {avg_ms:.2} ms exceeded local budget"
     );
+    Ok(())
+}
+
+#[test]
+fn v1_to_v2_pq_upgrade_and_hybrid_audit_checkpoint() -> Result<()> {
+    use nexv_vault::{AlgSuite, Cache, Snapshot};
+
+    let fixture = Fixture::new()?;
+    let id = Identity::from_seed(&fixture.seed)?;
+    let cfg = Config::new(id.public_v1())?;
+    cfg.save(&fixture.project, true)?;
+    let scope = cfg.scope("dev")?;
+
+    // Seed an authentic legacy v1 snapshot in Repository.
+    let mut v1 =
+        Snapshot::create_with_suite(scope.clone(), id.public_v1(), AlgSuite::V1X25519Aes256Gcm)?;
+    let dek = v1.unlock(&id, nexv_sync::now()?)?;
+    v1.put(&dek, "LEGACY_TOKEN", b"synthetic-v1-secret-value")?;
+    let initial_cipher = v1.items["LEGACY_TOKEN"].clone();
+
+    let repo = Repository::open(&fixture.data)?;
+    let mut cache = Cache::new(v1, &fixture.project);
+    repo.save(&mut cache, &id)?;
+
+    // Restricted AI agent session can inspect vault status and run approved executables against v1 vault.
+    assert_eq!(fixture.run(&["vault", "status"], true)?, 0);
+    let executable = if cfg!(windows) {
+        "whoami.exe"
+    } else {
+        "/usr/bin/true"
+    };
+    fixture.run(&["agent", "allow", "--", executable], false)?;
+    assert_eq!(fixture.run(&["run", "--", executable], true)?, 0);
+
+    // In-place upgrade to v2-pq-hybrid keeps epoch and AES-256-GCM item ciphertext untouched.
+    assert_eq!(fixture.run(&["vault", "upgrade", "--pq"], false)?, 0);
+    let after_inplace = repo.load(&scope, &id)?.context("upgraded v2 cache")?.state;
+    assert_eq!(after_inplace.alg_suite, AlgSuite::V2X25519MlKem768Aes256Gcm);
+    assert_eq!(after_inplace.epoch, 1);
+    assert_eq!(after_inplace.items["LEGACY_TOKEN"], initial_cipher);
+    let dec = after_inplace.unlock(&id, nexv_sync::now()?)?;
+    assert_eq!(
+        after_inplace.read(&dec, "LEGACY_TOKEN")?.expose(),
+        b"synthetic-v1-secret-value"
+    );
+
+    // Idempotent second upgrade without --rotate-dek leaves epoch untouched.
+    assert_eq!(fixture.run(&["vault", "upgrade", "--pq"], false)?, 0);
+    let after_noop = repo.load(&scope, &id)?.context("idempotent v2")?.state;
+    assert_eq!(after_noop.epoch, 1);
+
+    // --rotate-dek rotates epoch + ciphertext while preserving plaintext.
+    assert_eq!(
+        fixture.run(&["vault", "upgrade", "--pq", "--rotate-dek"], false)?,
+        0
+    );
+    let after_rot = repo.load(&scope, &id)?.context("rotated v2")?.state;
+    assert_eq!(after_rot.epoch, 2);
+    assert_ne!(after_rot.items["LEGACY_TOKEN"], initial_cipher);
+    let rot_dek = after_rot.unlock(&id, nexv_sync::now()?)?;
+    assert_eq!(
+        after_rot.read(&rot_dek, "LEGACY_TOKEN")?.expose(),
+        b"synthetic-v1-secret-value"
+    );
+
+    // Anchor a hybrid Ed25519 + ML-DSA-65 checkpoint and verify all events + checkpoints.
+    let mut audit = Audit::open(&fixture.data, &id, false)?;
+    let cp = audit.checkpoint_pq(&id)?;
+    let (records, checkpoints) = audit.verify_with_checkpoints()?;
+    assert!(records.iter().any(|r| r.event.operation == "vault upgrade"));
+    assert_eq!(checkpoints.len(), 1);
+    assert_eq!(checkpoints[0].id, cp.id);
+    assert!(Cli::try_parse_from(["nexv", "audit", "checkpoint"]).is_ok());
     Ok(())
 }

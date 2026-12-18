@@ -17,7 +17,7 @@ Global flags apply before or after subcommands:
 | `--headless` | `false` | Create/open a passphrase-encrypted `device.json` instead of the OS keyring. |
 | `--passphrase-stdin` | `false` | Read the headless device passphrase from the first line of `stdin`. |
 | `-h`, `--help` | — | Print help information. |
-| `-V`, `--version` | — | Print version (`nexv 1.0.0`). |
+| `-V`, `--version` | — | Print version (`nexv 1.1.0`). |
 
 ---
 
@@ -29,7 +29,16 @@ Global flags apply before or after subcommands:
 Initializes a device identity (OS keyring or `--headless`) if none exists, creates `nexv.toml` (or registers a new `--env` on an existing project owned by the active device), and initializes the encrypted local environment in `vault.sqlite`.
 
 #### `nexv device show`
-Prints the 64-character hex BLAKE3 device fingerprint derived from the device's Ed25519 + X25519 public keys. Allowed in restricted AI-agent sessions.
+Prints the 64-character hex BLAKE3 device fingerprint derived from the device's hybrid identity (`Ed25519 + X25519 + ML-KEM-768 + ML-DSA-65` via `pairing_fingerprint()`, while preserving canonical classical `v1` lookup keys internally). Allowed in restricted AI-agent sessions.
+
+#### `nexv vault status`
+Displays the active environment's cryptographic suite (`v1` or `v2-pq-hybrid`), current key `epoch`, variable count, and each member's role, classical/hybrid status (`v1-classical-only` vs `v2-pq-hybrid`), and key fingerprint. Allowed in restricted AI-agent sessions.
+
+#### `nexv vault upgrade --pq [--rotate-dek]`
+Monotonically upgrades a legacy `v1` environment vault in place to `v2-pq-hybrid` (`X25519 + ML-KEM-768`):
+- Automatically promotes the invoking admin device's own `v1` member record to its deterministically derived PQ public keys.
+- **Fails closed** if any other team member or machine identity lacks ML-KEM-768 public keys, listing blocking member names cleanly.
+- Re-wraps the existing environment DEK without re-encrypting item ciphertexts (or rotates to a new 256-bit DEK and increments `epoch` when `--rotate-dek` is passed), and idempotently migrates local SQLite schema.
 
 #### `nexv device pair [<CODE> --fingerprint <FP> [--name <NAME>]]`
 - Without `<CODE>`: generates and publishes a 10-minute single-use pairing code to the configured relay and prints the code plus local device fingerprint.
@@ -90,7 +99,10 @@ Adds or removes an exact `argv` digest (`BLAKE3("nexv/v1/run", argv)`) in the en
 ### Audit Journal
 
 #### `nexv audit verify`
-Validates every row in `audit-<fingerprint>.sqlite` from genesis: canonical JSON round-trip, monotonic positions, `prev_hash` / `entry_hash` (`BLAKE3`), Ed25519 row signatures, and the signed high-water `checkpoint` row.
+Validates every row in `audit-<fingerprint>.sqlite` from genesis: canonical JSON round-trip, monotonic positions, `prev_hash` / `entry_hash` (`BLAKE3`), Ed25519 row signatures, the signed high-water `checkpoint` row, and all dual-signed `Ed25519 + ML-DSA-65` `pq_checkpoints` anchors (reporting verified event count and hybrid PQ checkpoint count).
+
+#### `nexv audit checkpoint`
+Appends an explicit dual-signed (`Ed25519 + ML-DSA-65`) hybrid post-quantum checkpoint anchoring the current audit journal chain head (automatic checkpoints also anchor every `100` events).
 
 #### `nexv audit log [FLAGS]`
 Verifies the full chain first, then filters and exports events:
@@ -103,10 +115,10 @@ Verifies the full chain first, then filters and exports events:
 ### Team Sync, RBAC & CI Machines
 
 #### `nexv sync [--accept-remote]`
-Pulls signed commits from `--url` / `NEXV_SYNC_URL`, verifies Ed25519 author signatures, commit hash chain, and DEK rotation rules locally, and pushes local dirty commits when no conflict exists. Use `--accept-remote` to discard unpushed local edits after inspecting remote conflicts.
+Pulls signed commits from `--url` / `NEXV_SYNC_URL`, verifies Ed25519 + ML-DSA-65 author signatures (for `v2` devices), commit hash chain, monotonic `alg_suite`, and DEK rotation rules locally, and pushes local dirty commits when no conflict exists (`<= 4 MiB` packet limit). Use `--accept-remote` to discard unpushed local edits after inspecting remote conflicts.
 
 #### `nexv grant <MEMBER> --code <CODE> --fingerprint <FP> [--role <admin|viewer|injector>]`
-Redeems a peer's pairing code on the relay, verifies fingerprint match, wraps the environment DEK via HPKE for the peer's X25519 key, and publishes membership (default role: `injector`).
+Redeems a peer's dual-signed pairing invitation on the relay, verifies `pairing_fingerprint()` match, wraps the environment DEK via hybrid `X25519 + ML-KEM-768` (`v2-pq-hybrid`) for PQ peers (or HPKE `v1` for classical `v1` vaults/peers), and publishes membership (default role: `injector`).
 
 #### `nexv revoke <MEMBER>`
 Removes `<MEMBER>`, bumps `epoch`, generates a fresh 256-bit DEK, re-wraps it only for remaining active members, re-encrypts all items locally, and pushes the rotation commit if `--url` is configured.

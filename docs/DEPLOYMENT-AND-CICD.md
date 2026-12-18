@@ -8,9 +8,9 @@ This guide covers self-hosting the zero-knowledge sync relay (`nexv serve`), pai
 
 ## 1. Self-Hosting the Zero-Knowledge Relay
 
-The relay stores only public keys, signed revision commits, HPKE-wrapped DEKs, and AES-256-GCM ciphertexts in `relay.sqlite` (WAL mode, `0600` permissions). It exposes two endpoints:
+The relay stores only public keys, dual-signed (`Ed25519 + ML-DSA-65` for PQ devices) revision commits, hybrid/classical wrapped DEKs, and AES-256-GCM ciphertexts in `relay.sqlite` (WAL mode, `0600` permissions). It exposes two endpoints:
 - `GET /healthz` → `200 {"status":"ok"}`
-- `POST /v1/sync` → authenticated signed packet exchange (`<= 1 MiB`)
+- `POST /v1/sync` → authenticated signed packet exchange (`<= 4 MiB`)
 
 ### Option A: Systemd + Caddy TLS Reverse Proxy (Recommended for VPS)
 
@@ -37,11 +37,11 @@ The relay stores only public keys, signed revision commits, HPKE-wrapped DEKs, a
 ### Option B: Docker Behind Ingress TLS
 
 ```sh
-docker build -t nexv-relay:1.0.0 .
+docker build -t nexv-relay:1.1.0 .
 docker run -d --name nexv-relay \
   -p 127.0.0.1:7474:7474 \
   -v nexv-relay-data:/var/lib/nexv \
-  nexv-relay:1.0.0
+  nexv-relay:1.1.0
 ```
 
 > **Note**: [`Dockerfile`](../Dockerfile) passes `--bind 0.0.0.0:7474 --allow-non-loopback`. Always terminate TLS in front of the container so relay traffic is HTTPS end-to-end; `nexv` CLI clients refuse non-loopback `http://` URLs.
@@ -81,6 +81,18 @@ nexv --env prod --url https://relay.example.com revoke alice
 ```
 
 `revoke` generates a fresh 256-bit DEK (`epoch + 1`), re-wraps it only for active remaining members, re-encrypts all items locally, and pushes the rotation commit to the relay.
+
+### Upgrading Legacy `v1` Vaults to `v2-pq-hybrid`
+
+New environments default to `v2-pq-hybrid` (`X25519 + ML-KEM-768`). Existing `v1` teams should first have every active member update to `nexv >= 1.1.0` and run `nexv sync` (so their derived ML-KEM-768 / ML-DSA-65 public keys are published), then run:
+
+```sh
+nexv --env prod vault status
+nexv --env prod vault upgrade --pq
+nexv --env prod audit checkpoint
+```
+
+`vault upgrade --pq` fails closed if any remaining teammate still uses classical-only keys, re-wraps the DEK in place without re-encrypting item ciphertexts (add `--rotate-dek` to rotate the DEK simultaneously), and syncs monotonically (`v2-pq-hybrid -> v1` downgrades are rejected by `nexv sync` and `nexv serve`).
 
 ---
 

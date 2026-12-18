@@ -1,14 +1,17 @@
 //! Signed, append-only changes to one environment. The relay has no DEKs.
 use anyhow::{Context, Result, ensure};
 use nexv_crypto::{Identity, PublicDevice, random};
-use nexv_vault::{Config, Head, Item, Member, Role, Scope, Snapshot};
+use nexv_vault::{AlgSuite, Config, Head, Item, Member, Role, Scope, Snapshot};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
-pub const MAX_PACKET: usize = 1_048_576;
+pub const MAX_PACKET: usize = 4_194_304;
 pub const PAGE: usize = 4;
 pub const PAIR_SECONDS: i64 = 600;
 pub const SKEW: u64 = 90;
+
+const PQ_COMMIT_DOMAIN: &[u8] = b"nexv/v2/commit";
+const PQ_INVITE_DOMAIN: &[u8] = b"nexv/v2/invite";
 
 #[derive(Clone, Serialize, Deserialize, PartialEq, Eq, Debug)]
 #[serde(deny_unknown_fields)]
@@ -25,17 +28,18 @@ impl Project {
         config.validate()?;
         Ok(Self {
             scope: config.scope(env)?,
-            owner: config.owner,
+            owner: config.owner.clone(),
             nonce: config.project_nonce.clone(),
         })
     }
 
     pub(crate) fn validate(&self) -> Result<()> {
         self.scope.validate()?;
+        self.owner.validate()?;
         ensure!(
             self.nonce.len() == 32
                 && hex::decode(&self.nonce).is_ok()
-                && self.scope.project_id == Config::project_id(self.owner, &self.nonce),
+                && self.scope.project_id == Config::project_id(&self.owner, &self.nonce),
             "invalid project root"
         );
         Ok(())
@@ -45,6 +49,8 @@ impl Project {
 #[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(deny_unknown_fields)]
 struct Delta {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    alg_suite: Option<AlgSuite>,
     epoch: u64,
     counter: u64,
     members: Option<BTreeMap<String, Member>>,
@@ -69,7 +75,12 @@ impl Delta {
                 items.insert(name.clone(), Some(item.clone()));
             }
         }
+        let alg_suite = match before {
+            None => (state.alg_suite != AlgSuite::V1X25519Aes256Gcm).then_some(state.alg_suite),
+            Some(old) => (old.alg_suite != state.alg_suite).then_some(state.alg_suite),
+        };
         Self {
+            alg_suite,
             epoch: state.epoch,
             counter: state.counter,
             items,
@@ -83,7 +94,12 @@ impl Delta {
     }
 
     fn apply(&self, scope: &Scope, before: Option<&Snapshot>) -> Result<Snapshot> {
+        let alg_suite = self
+            .alg_suite
+            .or_else(|| before.map(|s| s.alg_suite))
+            .unwrap_or(AlgSuite::V1X25519Aes256Gcm);
         let mut state = Snapshot {
+            alg_suite,
             scope: scope.clone(),
             epoch: self.epoch,
             counter: self.counter,
@@ -117,12 +133,23 @@ impl Delta {
         state.validate()?;
         if let Some(old) = before {
             ensure!(
+                state.alg_suite >= old.alg_suite,
+                "algorithm suite downgrade rejected"
+            );
+            ensure!(
                 state.epoch >= old.epoch && state.counter >= old.counter,
                 "epoch or counter rollback"
             );
+            let upgrading_to_pq = old.alg_suite == AlgSuite::V1X25519Aes256Gcm
+                && state.alg_suite == AlgSuite::V2X25519MlKem768Aes256Gcm;
             let removed = old.members.iter().any(|(name, m)| {
                 state.members.get(name).is_none_or(|n| {
-                    n.device != m.device
+                    let device_unchanged = if upgrading_to_pq {
+                        m.device.matches_identity(&n.device)
+                    } else {
+                        n.device == m.device
+                    };
+                    !device_unchanged
                         || n.role != m.role
                         || n.expires != m.expires
                         || n.oidc != m.oidc
@@ -143,6 +170,14 @@ impl Delta {
                         .is_none_or(|n| m.wrapped != n.wrapped)),
                     "stale key envelope"
                 );
+            } else if upgrading_to_pq {
+                ensure!(
+                    state.members.iter().all(|(name, m)| old
+                        .members
+                        .get(name)
+                        .is_none_or(|n| m.wrapped != n.wrapped)),
+                    "incomplete suite upgrade"
+                );
             }
         }
         Ok(state)
@@ -157,6 +192,8 @@ pub(crate) struct Commit {
     pub author: PublicDevice,
     delta: Delta,
     signature: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pq_signature: Option<String>,
 }
 
 impl Commit {
@@ -166,7 +203,7 @@ impl Commit {
             project,
             self.revision,
             &self.previous,
-            self.author,
+            &self.author,
             &self.delta,
         ))?)
     }
@@ -188,13 +225,19 @@ impl Commit {
             author: id.public(),
             delta: Delta::between(before.map(|h| &h.state), state),
             signature: String::new(),
+            pq_signature: None,
         };
-        commit.signature = id.sign(&commit.message(project)?)?;
+        let msg = commit.message(project)?;
+        commit.signature = id.sign(&msg)?;
+        if commit.author.has_pq() {
+            commit.pq_signature = Some(id.sign_pq(PQ_COMMIT_DOMAIN, &msg)?);
+        }
         Ok(commit)
     }
 
     pub fn apply(&self, project: &Project, before: Option<&Head>) -> Result<Head> {
         project.validate()?;
+        self.author.validate()?;
         if let Some(old) = before {
             ensure!(
                 old.state.scope == project.scope
@@ -206,7 +249,7 @@ impl Commit {
                 .state
                 .members
                 .values()
-                .find(|m| m.device == self.author)
+                .find(|m| m.device.matches_identity(&self.author))
                 .context("unknown commit author")?;
             ensure!(
                 member.role == Role::Admin && member.expires.is_none(),
@@ -214,13 +257,23 @@ impl Commit {
             );
         } else {
             ensure!(
-                self.author == project.owner && self.revision == 1 && self.previous.is_empty(),
+                project.owner.matches_identity(&self.author)
+                    && self.revision == 1
+                    && self.previous.is_empty(),
                 "invalid genesis"
             );
         }
         let message = self.message(project)?;
         self.author.verify(&message, &self.signature)?;
         let state = self.delta.apply(&project.scope, before.map(|h| &h.state))?;
+        if let Some(pq_sig) = &self.pq_signature {
+            self.author.verify_pq(PQ_COMMIT_DOMAIN, &message, pq_sig)?;
+        } else {
+            ensure!(
+                !self.author.has_pq() && state.alg_suite == AlgSuite::V1X25519Aes256Gcm,
+                "missing ML-DSA-65 commit signature"
+            );
+        }
         let hash = blake3::hash(&message).to_hex().to_string();
         Ok(Head {
             revision: self.revision,
@@ -237,6 +290,8 @@ pub struct Invitation {
     pub code: String,
     pub expires: i64,
     signature: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pq_signature: Option<String>,
 }
 
 impl Invitation {
@@ -244,7 +299,7 @@ impl Invitation {
         Ok(serde_json::to_vec(&(
             "nexv/v1/invite",
             project,
-            self.device,
+            &self.device,
             &self.code,
             self.expires,
         ))?)
@@ -255,11 +310,17 @@ impl Invitation {
             code: hex::encode(random::<12>()?),
             expires: now + PAIR_SECONDS,
             signature: String::new(),
+            pq_signature: None,
         };
-        invitation.signature = id.sign(&invitation.message(project)?)?;
+        let msg = invitation.message(project)?;
+        invitation.signature = id.sign(&msg)?;
+        if invitation.device.has_pq() {
+            invitation.pq_signature = Some(id.sign_pq(PQ_INVITE_DOMAIN, &msg)?);
+        }
         Ok(invitation)
     }
     pub(crate) fn verify(&self, project: &Project, now: i64) -> Result<()> {
+        self.device.validate()?;
         ensure!(
             self.expires > now && self.expires <= now + PAIR_SECONDS + i64::try_from(SKEW)?,
             "expired pairing code"
@@ -268,7 +329,14 @@ impl Invitation {
             self.code.len() == 24 && hex::decode(&self.code).is_ok(),
             "invalid pairing code"
         );
-        self.device.verify(&self.message(project)?, &self.signature)
+        let msg = self.message(project)?;
+        self.device.verify(&msg, &self.signature)?;
+        if let Some(pq_sig) = &self.pq_signature {
+            self.device.verify_pq(PQ_INVITE_DOMAIN, &msg, pq_sig)?;
+        } else {
+            ensure!(!self.device.has_pq(), "missing ML-DSA-65 pairing signature");
+        }
+        Ok(())
     }
 }
 
@@ -309,7 +377,7 @@ impl Packet {
             Ok(serde_json::to_vec(&(
                 "nexv/v1/request",
                 &self.project,
-                self.device,
+                &self.device,
                 self.timestamp,
                 self.nonce,
                 &self.request,
@@ -319,7 +387,7 @@ impl Packet {
             Ok(serde_json::to_vec(&(
                 "nexv/v1/request",
                 &self.project,
-                self.device,
+                &self.device,
                 self.timestamp,
                 self.nonce,
                 &self.request,
@@ -368,6 +436,7 @@ impl Packet {
             "invalid OIDC token"
         );
         value.project.validate()?;
+        value.device.validate()?;
         value.device.verify(&value.message()?, &value.signature)?;
         Ok(value)
     }

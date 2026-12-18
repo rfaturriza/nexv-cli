@@ -10,29 +10,31 @@ Manajer secret single-binary dan firewall kredensial untuk AI coding agent yang 
 
 ```mermaid
 flowchart LR
-    Keyring["OS Keyring / Argon2id Headless"] -->|Seed 32B| Identity["Identitas Ed25519 + X25519"]
-    Identity -->|HPKE Unwrap| DEK["DEK Environment 256-bit"]
+    Keyring["OS Keyring / Argon2id Headless"] -->|Seed 32B -> HKDF| Identity["Ed25519+X25519 & ML-DSA-65+ML-KEM-768"]
+    Identity -->|Unwrap v2-pq-hybrid / v1| DEK["DEK Environment 256-bit"]
     Vault["Vault SQLite (WAL, 0600)"] -->|AES-256-GCM + AAD| DEK
     DEK -->|LockedBuffer| Runner["Supervisor nexv run"]
-    Audit["Log Audit BLAKE3 + Ed25519 (Write-Ahead)"] -->|Wajib Commit Dulu| Runner
+    Audit["Log Audit BLAKE3 + Ed25519 + ML-DSA-65"] -->|Wajib Commit Dulu| Runner
     Runner -->|stdout/stderr Tersensor| Terminal["Developer / AI Agent"]
-    Identity -->|Delta Ciphertext + OIDC JWT| Relay["Relay Zero-Knowledge nexv serve"]
+    Identity -->|Delta Tanda Tangan Ganda + JWT| Relay["Relay Zero-Knowledge nexv serve"]
 ```
 
 ## Jaminan Keamanan Utama
 
 - **Nol file `.env` plaintext di repositori**: Folder proyek hanya berisi `nexv.toml` (identitas proyek dan skema nama variabel). Data terenkripsi disimpan terpisah di direktori privat `0700` (`NEXV_HOME` atau direktori data lokal OS).
-- **Hardening Memori (`LockedBuffer`)**: Seluruh seed, DEK, dan nilai secret dibungkus dalam halaman memori page-aligned (`mlock` di Unix, `VirtualLock` di Windows) serta ditimpa `0x00` dengan `zeroize` sebelum dilepas. Core dump dimatikan (`RLIMIT_CORE = 0`, `PR_SET_DUMPABLE = 0` di Linux, dan `PT_DENY_ATTACH` pada rilis macOS).
-- **Firewall & Hook AI Coding Agent**: Inspeksi parent PID dan variabel lingkungan mendeteksi Claude Code, Codex CLI, Cursor, Windsurf, Antigravity, serta MCP runner. Sesi agen dibatasi hanya ke `nexv list`, `nexv audit`, `nexv device show`, dan `nexv run` untuk perintah yang diizinkan eksplisit via `nexv agent allow -- <perintah>`.
+- **Enkripsi Hybrid Post-Quantum & Crypto-Agility (`v2-pq-hybrid`)**: Environment baru secara default membungkus DEK memakai kombinasi `X25519 + ML-KEM-768` (NIST FIPS 203) via `HKDF-SHA256` dengan pengikatan transkrip penuh (`alg_suite`), sambil tetap kompatibel penuh dengan vault klasik `v1`. Seed 32-byte di OS Keyring diekspansi deterministik di memori terkunci (`LockedBuffer`) sehingga tetap jauh di bawah batas 2.560 byte Windows Credential Manager. Vault lama dapat ditingkatkan di tempat via `nexv vault upgrade --pq`.
+- **Hardening Memori (`LockedBuffer`)**: Seluruh seed, DEK, kunci privat PQC, dan nilai secret dibungkus dalam halaman memori page-aligned (`mlock` di Unix, `VirtualLock` di Windows) serta ditimpa `0x00` dengan `zeroize` sebelum dilepas. Core dump dimatikan (`RLIMIT_CORE = 0`, `PR_SET_DUMPABLE = 0` di Linux, dan `PT_DENY_ATTACH` pada rilis macOS).
+- **Firewall & Hook AI Coding Agent**: Inspeksi parent PID dan variabel lingkungan mendeteksi Claude Code, Codex CLI, Cursor, Windsurf, Antigravity, serta MCP runner. Sesi agen dibatasi hanya ke `nexv list`, `nexv audit`, `nexv vault status`, `nexv device show`, dan `nexv run` untuk perintah yang diizinkan eksplisit via `nexv agent allow -- <perintah>`.
 - **Penyensoran Streaming Lintas Batas Chunk**: Mesin DFA `aho-corasick` (`prefilter(false)`) dengan sliding holdback window mengganti secret (`>= 6` byte) dalam bentuk mentah, Base64 standar/URL-safe (padded & unpadded), maupun URL-encoded menjadi `<redacted:NAMA_KEY>`, bahkan bila terpotong di batas 1 byte.
-- **Audit Log Anti-Manipulasi**: Setiap operasi menulis entri berantai `BLAKE3` + tanda tangan `Ed25519` ke `audit-<fingerprint>.sqlite` menggunakan kebijakan *write-ahead*—jika penulisan audit gagal, dekripsi dibatalkan.
-- **Zero-Knowledge Cloud Sync & OIDC Policy Gate**: Server relay (`nexv serve`) tidak pernah menerima DEK atau plaintext. Identitas CI dapat dikunci ke klaim `iss`, `sub`, dan `aud` OIDC (verifikasi JWKS `RS256`/`RS384`/`RS512`/`ES256`/`ES384` via `aws-lc-rs`).
+- **Audit Log Anti-Manipulasi + Checkpoint Hybrid**: Setiap operasi menulis entri berantai `BLAKE3` + tanda tangan `Ed25519` ke `audit-<fingerprint>.sqlite` sebelum dekripsi berjalan, ditambah blok jangkar bertanda tangan ganda `Ed25519 + ML-DSA-65` (NIST FIPS 204) secara otomatis tiap 100 entri atau manual via `nexv audit checkpoint`.
+- **Zero-Knowledge Cloud Sync & OIDC Policy Gate**: Server relay (`nexv serve`) tidak pernah menerima DEK atau plaintext, memverifikasi commit & undangan pairing bertanda tangan ganda (`Ed25519 + ML-DSA-65`), serta mengunci identitas CI ke klaim `iss`, `sub`, dan `aud` OIDC (JWKS `RS256`/`RS384`/`RS512`/`ES256`/`ES384` via `aws-lc-rs`).
 
-## Performa Terukur (`--release`)
+## Performa Terukur (`--release`, `v1.1.0`)
 
-- **Binary statis tunggal**: ~6,5 MiB (`6.810.272` byte pada build rilis macOS).
-- **Throughput redactor streaming (20 secret × 32 byte di stream 32 MiB)**: `651,43–1.181,39 MB/detik` (melampaui SLA `>= 500 MB/detik`).
-- **Overhead eksekusi lokal `nexv run` (rata-rata 20 eksekusi)**: `4,28–4,70 ms` (di bawah SLA `< 10 ms`).
+Diukur pada Apple Silicon (macOS):
+
+- **Throughput redactor streaming (20 secret × 32 byte di stream 32 MiB)**: `1.388,82 MB/detik` (melampaui SLA `>= 500 MB/detik`).
+- **Overhead eksekusi lokal `nexv run` (rata-rata 20 eksekusi)**: `5,40 ms` (di bawah SLA `< 10 ms`).
 
 ---
 
@@ -85,9 +87,14 @@ nexv run -- cargo test
 nexv agent guard --install
 nexv agent allow -- cargo test
 
-# 6. Verifikasi integritas rantai audit lokal & ekspor log
+# 6. Verifikasi integritas rantai audit, buat checkpoint PQ, & ekspor log
 nexv audit verify
+nexv audit checkpoint
 nexv audit log --format jsonl
+
+# 7. Cek status kriptografi vault atau tingkatkan vault v1 ke v2-pq-hybrid
+nexv vault status
+nexv vault upgrade --pq
 ```
 
 ## Ringkasan Perintah CLI
@@ -102,9 +109,10 @@ nexv audit log --format jsonl
 | `nexv run -- <CMD...>` | Menyuntikkan secret ke memori child process & menyensor `stdout`/`stderr` |
 | `nexv agent guard --install` | Memasang hook fail-closed untuk Claude Code, Codex, Cursor, & Antigravity |
 | `nexv agent allow/deny -- <CMD>` | Mengelola whitelist digest `argv` perintah yang boleh dijalankan agen AI |
-| `nexv audit verify` / `log` | Memverifikasi rantai BLAKE3+Ed25519 dan mengekspor `text`, `jsonl`, atau `sarif` |
+| `nexv audit verify` / `checkpoint` / `log` | Memverifikasi rantai BLAKE3+Ed25519+ML-DSA-65, membuat checkpoint hybrid PQ, & mengekspor log |
+| `nexv vault status` / `upgrade --pq` | Melihat status `alg_suite` & meningkatkan DEK vault `v1` ke `v2-pq-hybrid` di tempat (`--rotate-dek`) |
 | `nexv recovery generate/restore` | Membuat atau memulihkan backup offline terenkripsi Argon2id |
-| `nexv device show` / `pair` | Menampilkan fingerprint perangkat atau pairing X25519 via kode 10 menit |
+| `nexv device show` / `pair` | Menampilkan fingerprint hybrid perangkat atau pairing hybrid X25519+ML-KEM-768 via kode 10 menit |
 | `nexv grant` / `revoke` / `members` | Mengelola anggota tim (`admin`/`viewer`/`injector`) & merotasi DEK saat revoke |
 | `nexv sync [--accept-remote]` | Sinkronisasi delta terenkripsi & bertanda tangan dengan relay |
 | `nexv machine issue <NAMA>` | Menerbitkan seed mesin CI bertimestamp (`--ttl`) dengan opsional OIDC policy |

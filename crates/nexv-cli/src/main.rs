@@ -12,7 +12,7 @@ use nexv_agent_guard::Caller;
 use nexv_audit::{Audit, Event};
 use nexv_crypto::Identity;
 use nexv_vault::{Repository, Scope, storage};
-use options::{Action, Agent, Cli, Device, Recovery};
+use options::{Action, Agent, AuditAction, Cli, Device, Recovery, VaultAction};
 use std::{io, path::Path};
 
 struct Session {
@@ -41,7 +41,7 @@ impl Session {
         } else {
             "human"
         };
-        let mut event = Event::new(scope, action, actor, self.identity.public())?;
+        let mut event = Event::new(scope, action, actor, &self.identity.public())?;
         event.parents.clone_from(&self.caller.parents);
         event.variables = variables;
         event.executable = command
@@ -61,7 +61,11 @@ fn execute(cli: Cli, root: &Path, dir: &Path, caller: Caller) -> Result<i32> {
         !caller.restricted
             || matches!(
                 action,
-                Action::List | Action::Run { .. } | Action::Audit(_) | Action::Device(Device::Show)
+                Action::List
+                    | Action::Run { .. }
+                    | Action::Vault(VaultAction::Status)
+                    | Action::Audit(AuditAction::Verify | AuditAction::Log { .. })
+                    | Action::Device(Device::Show)
             ),
         "agent session restricted to approved execution and metadata"
     );
@@ -88,7 +92,8 @@ fn execute(cli: Cli, root: &Path, dir: &Path, caller: Caller) -> Result<i32> {
                     | Action::Sync {
                         accept_remote: false
                     }
-                    | Action::Audit(_)
+                    | Action::Vault(VaultAction::Status)
+                    | Action::Audit(AuditAction::Verify | AuditAction::Log { .. })
             ),
         "CI identity restricted to sync, run and audit"
     );
@@ -114,11 +119,21 @@ fn execute(cli: Cli, root: &Path, dir: &Path, caller: Caller) -> Result<i32> {
     };
     let mut audit = Audit::open(dir, &identity, (first && creating) || machine)?;
     if let Action::Audit(cmd) = action {
-        journal::show(&mut audit, cmd)?;
+        if matches!(cmd, AuditAction::Checkpoint) {
+            let cp = audit.checkpoint_pq(&identity)?;
+            println!(
+                "Anchored PQ checkpoint #{} at event {} ({})",
+                cp.id,
+                cp.position,
+                &cp.digest[..16]
+            );
+        } else {
+            journal::show(&mut audit, cmd)?;
+        }
         return Ok(0);
     }
     if matches!(action, Action::Device(Device::Show)) {
-        println!("{}", identity.public().fingerprint());
+        println!("{}", identity.public().pairing_fingerprint()?);
         return Ok(0);
     }
     let session = Session {

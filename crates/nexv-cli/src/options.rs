@@ -37,6 +37,9 @@ pub enum Action {
     },
     /// Write a value to stdout (human viewer or admin)
     Get { name: String },
+    /// Inspect or upgrade cryptographic envelope protection for this environment
+    #[command(subcommand)]
+    Vault(VaultAction),
     /// List variable names and versions
     List,
     /// Delete a variable
@@ -212,8 +215,25 @@ pub enum Recovery {
 }
 
 #[derive(Subcommand)]
+pub enum VaultAction {
+    /// Display the active algorithm suite, epoch, and member PQ readiness
+    Status,
+    /// Upgrade environment DEK wrapping to hybrid post-quantum X25519 + ML-KEM-768
+    Upgrade {
+        /// Upgrade to post-quantum hybrid X25519 + ML-KEM-768 wrapping
+        #[arg(long, required = true)]
+        pq: bool,
+        /// Generate a fresh DEK and re-encrypt all secret items during upgrade
+        #[arg(long)]
+        rotate_dek: bool,
+    },
+}
+
+#[derive(Subcommand)]
 pub enum AuditAction {
     Verify,
+    /// Write a dual-signed Ed25519 + ML-DSA-65 checkpoint for the journal head
+    Checkpoint,
     Log {
         #[arg(long)]
         project: Option<String>,

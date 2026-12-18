@@ -1,13 +1,13 @@
 use crate::{
     Session,
-    options::{Action, Agent, Device, Recovery},
+    options::{Action, Agent, Device, Recovery, VaultAction},
     recovery::Kit,
 };
 use anyhow::{Context, Result, bail, ensure};
 use nexv_crypto::LockedBuffer;
 use nexv_sync::now;
 use nexv_vault::{
-    Cache, Config, ImportFile, MAX_VALUE, Role, Snapshot, command_digest, validate_name,
+    AlgSuite, Cache, Config, ImportFile, MAX_VALUE, Role, Snapshot, command_digest, validate_name,
 };
 use std::{
     io::{self, Write},
@@ -45,7 +45,7 @@ impl Session {
             println!(
                 "Pairing code (10 minutes)  {}\nDevice fingerprint         {}",
                 invite.code,
-                invite.device.fingerprint()
+                invite.device.pairing_fingerprint()?
             );
             return Ok(0);
         }
@@ -64,7 +64,7 @@ impl Session {
             current = Some(self.sync(&config, current.as_ref(), false)?);
         }
         let mut cache = current.context("missing local environment, run nexv init or nexv sync")?;
-        let (_, member) = cache.state.member(self.identity.public(), now()?)?;
+        let (_, member) = cache.state.member(&self.identity.public(), now()?)?;
         ensure!(
             self.machine == member.expires.is_some(),
             "incorrect device mode"
@@ -79,9 +79,15 @@ impl Session {
             }
             Action::Members => {
                 for (name, member) in &cache.state.members {
-                    println!("{name}\t{:?}\t{}", member.role, member.device.fingerprint());
+                    let kind = if member.device.has_pq() { "pq" } else { "v1" };
+                    println!(
+                        "{name}\t{:?}\t{}\t{kind}",
+                        member.role,
+                        member.device.pairing_fingerprint()?
+                    );
                 }
             }
+            Action::Vault(VaultAction::Status) => vault_status(&cache)?,
             Action::Get { name } => {
                 ensure!(role != Role::Injector, "injectors cannot read values");
                 validate_name(&name)?;
@@ -155,20 +161,20 @@ impl Session {
                 cache.directory == self.root,
                 "project registered in a different directory"
             );
-            cache.state.member(self.identity.public(), now()?)?;
+            cache.state.member(&self.identity.public(), now()?)?;
             self.schema(&cfg, &cache.state, false)?;
             println!("Environment {} already initialized", self.env);
             return Ok(());
         }
         ensure!(
-            cfg.owner == self.identity.public(),
+            cfg.owner.matches_identity(&self.identity.public()),
             "only the project owner can initialize an environment, use nexv sync"
         );
         ensure!(
             !cfg.required.contains_key(&self.env),
             "environment already registered, use nexv sync or recovery"
         );
-        let mut cache = Cache::new(Snapshot::create(scope, cfg.owner)?, &self.root);
+        let mut cache = Cache::new(Snapshot::create(scope, cfg.owner.clone())?, &self.root);
         self.save(&cfg, &mut cache, create)?;
         println!("Initialized {} ({})", cfg.project_id, self.env);
         Ok(())
@@ -310,6 +316,9 @@ impl Session {
                 let key = state.unlock(&self.identity, now()?)?;
                 return Kit::generate(state, &key, &password, &file);
             }
+            Action::Vault(VaultAction::Upgrade { pq, rotate_dek }) => {
+                return self.upgrade_vault(cfg, cache, pq, rotate_dek);
+            }
             team @ (Action::Grant { .. }
             | Action::Device(Device::Pair { .. })
             | Action::Revoke { .. }
@@ -320,4 +329,64 @@ impl Session {
         }
         self.save(cfg, cache, false)
     }
+
+    fn upgrade_vault(
+        &mut self,
+        cfg: &Config,
+        cache: &mut Cache,
+        pq: bool,
+        rotate_dek: bool,
+    ) -> Result<()> {
+        ensure!(pq, "pass --pq to upgrade to v2-pq-hybrid");
+        let state = &mut cache.state;
+        self.record(&state.scope, "vault upgrade", names(state), None)?;
+        let previous_suite = state.alg_suite;
+        let upgraded = state.upgrade_pq(&self.identity, now()?, rotate_dek)?;
+        if !rotate_dek && previous_suite == AlgSuite::V2X25519MlKem768Aes256Gcm {
+            println!(
+                "Environment {} is already using {} (epoch {})",
+                state.scope.environment, state.alg_suite, state.epoch
+            );
+            return Ok(());
+        }
+        *state = upgraded;
+        self.save(cfg, cache, false)?;
+        if self.url.is_some() {
+            self.sync(cfg, Some(cache), false)
+                .context("upgrade saved locally. Retry nexv sync to publish")?;
+        }
+        println!(
+            "Upgraded {} to {} (epoch {}, {} items {})",
+            cache.state.scope.environment,
+            cache.state.alg_suite,
+            cache.state.epoch,
+            cache.state.items.len(),
+            if rotate_dek {
+                "re-encrypted"
+            } else {
+                "preserved in-place"
+            }
+        );
+        Ok(())
+    }
+}
+
+fn vault_status(cache: &Cache) -> Result<()> {
+    println!("Environment: {}", cache.state.scope.environment);
+    println!("Algorithm suite: {}", cache.state.alg_suite);
+    println!("Epoch: {}", cache.state.epoch);
+    println!("Variables: {}", cache.state.items.len());
+    for (name, member) in &cache.state.members {
+        let kind = if member.device.has_pq() {
+            "v2-pq-hybrid"
+        } else {
+            "v1-classical-only"
+        };
+        println!(
+            "  {name}\t{:?}\t{kind}\t{}",
+            member.role,
+            member.device.pairing_fingerprint()?
+        );
+    }
+    Ok(())
 }

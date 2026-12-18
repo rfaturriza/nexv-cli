@@ -28,7 +28,7 @@ impl Session {
     pub fn sync(&mut self, cfg: &Config, local: Option<&Cache>, accept: bool) -> Result<Cache> {
         self.record(&cfg.scope(&self.env)?, "sync", vec![], None)?;
         let mut cache = self.client(cfg)?.sync(local, &self.root, accept)?;
-        let (_, member) = cache.state.member(self.identity.public(), now()?)?;
+        let (_, member) = cache.state.member(&self.identity.public(), now()?)?;
         ensure!(
             member.expires.is_some() == self.machine,
             "incorrect identity type"

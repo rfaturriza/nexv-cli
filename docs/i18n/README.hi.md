@@ -10,29 +10,29 @@ Rust में लिखा गया सिंगल-बाइनरी ज़�
 
 ```mermaid
 flowchart LR
-    Keyring["OS Keyring / Argon2id Headless"] -->|32B सीड| Identity["Ed25519 + X25519 डिवाइस पहचान"]
-    Identity -->|HPKE अनरैप| DEK["256-बिट एनवायरनमेंट DEK"]
+    Keyring["OS Keyring / Argon2id Headless"] -->|32B सीड -> HKDF| Identity["Ed25519+X25519 & ML-DSA-65+ML-KEM-768"]
+    Identity -->|v2-pq-hybrid / v1 अनरैप| DEK["256-बिट एनवायरनमेंट DEK"]
     Vault["SQLite वॉल्ट (WAL, 0600)"] -->|AES-256-GCM + AAD| DEK
     DEK -->|LockedBuffer| Runner["nexv run सुपरवाइज़र"]
-    Audit["BLAKE3 + Ed25519 राइट-अहेड ऑडिट"] -->|पहले कमिट अनिवार्य| Runner
+    Audit["BLAKE3 + Ed25519 + ML-DSA-65 चेकपॉइंट"] -->|पहले कमिट अनिवार्य| Runner
     Runner -->|मास्क्ड stdout/stderr| Terminal["डेवलपर / AI एजेंट"]
-    Identity -->|साइन किए गए डेल्टा + OIDC JWT| Relay["ज़ीरो-नॉलेज रिले nexv serve"]
+    Identity -->|दोहरे-हस्ताक्षरित डेल्टा + JWT| Relay["ज़ीरो-नॉलेज रिले nexv serve"]
 ```
 
 ## मुख्य सुरक्षा गारंटियाँ
 
 - **रिपॉजिटरी में शून्य प्लेनटेक्स्ट `.env`**: प्रोजेक्ट फ़ोल्डर में केवल `nexv.toml` (प्रोजेक्ट ID और आवश्यक वेरिएबल नामों का स्कीमा) रहता है। एन्क्रिप्टेड वॉल्ट और ऑडिट डेटा बाहर `0700` अनुमति वाले निजी निर्देशिका (`NEXV_HOME`) में रहते हैं।
+- **पोस्ट-क्वांटम हाइब्रिड एनवेलप और क्रिप्टो-एजिलिटी (`v2-pq-hybrid`)**: नए एनवायरनमेंट डिफ़ॉल्ट रूप से `X25519 + ML-KEM-768` (NIST FIPS 203) व `HKDF-SHA256` से DEK रैप करते हैं और पुराने `v1` वॉल्ट के साथ पूर्ण संगत रहते हैं। OS कीरिंग में केवल 32-बाइट सीड सहेजा जाता है (Windows की 2,560-बाइट सीमा के भीतर) और PQC कुंजियाँ उपयोग के बाद `LockedBuffer` में तुरंत `zeroize` होती हैं। `nexv vault upgrade --pq` से इन-प्लेस अपग्रेड करें।
 - **सख्त मेमोरी सुरक्षा (`LockedBuffer`)**: सभी कुंजियाँ और सीक्रेट्स पेज-लॉक्ड मेमोरी (`mlock` / `VirtualLock`) में रखे जाते हैं और रिलीज़ से पहले `zeroize` से साफ़ किए जाते हैं। कोर डंप अक्षम होते हैं (`RLIMIT_CORE = 0`, Linux `PR_SET_DUMPABLE = 0`, macOS रिलीज़ में `PT_DENY_ATTACH`)।
 - **AI एजेंट फ़ायरवॉल**: पैरेंट प्रोसेस और एनवायरनमेंट जाँच Claude Code, Codex CLI, Cursor, Windsurf, Antigravity और MCP रनर को पहचानती है। प्रतिबंधित सत्र `nexv get` / `recovery` / `revoke` को अस्वीकार करते हैं और केवल `nexv agent allow -- <cmd>` द्वारा अनुमोदित कमांड ही `nexv run` के तहत चलते हैं।
 - **स्ट्रीमिंग रेडैक्शन**: लिटरल प्रीफ़िल्टर-मुक्त `aho-corasick` DFA (`>= 6` बाइट्स) कच्चे, Base64 और URL-एन्कोडेड सीक्रेट्स को 1-बाइट चंक सीमा पर भी `<redacted:KEY_NAME>` में बदल देता है।
-- **टैम्पर-एविडेंट लोकल ऑडिट**: हर डिक्रिप्शन से पहले `audit-<fingerprint>.sqlite` में `BLAKE3` हैश-चेन व `Ed25519` हस्ताक्षरित प्रविष्टि दर्ज होती है।
-- **ज़ीरो-नॉलेज सिंक व OIDC पॉलिसी गेट**: `nexv serve` के पास कोई DEK या प्लेनटेक्स्ट नहीं होता और यह `aws-lc-rs` द्वारा `RS256`/`RS384`/`RS512`/`ES256`/`ES384` JWT हस्ताक्षर और `iss`/`sub`/`aud` सत्यापित करता है।
+- **टैम्पर-एविडेंट लोकल ऑडिट + हाइब्रिड PQ चेकपॉइंट**: हर डिक्रिप्शन से पहले `BLAKE3` + `Ed25519` लॉग के साथ हर 100 घटनाओं पर या `nexv audit checkpoint` द्वारा `Ed25519 + ML-DSA-65` (NIST FIPS 204) दोहरे हस्ताक्षर वाला चेकपॉइंट जोड़ा जाता है।
+- **ज़ीरो-नॉलेज सिंक व OIDC पॉलिसी गेट**: `nexv serve` के पास कोई DEK या प्लेनटेक्स्ट नहीं होता, यह दोहरे-हस्ताक्षरित कमिट/पेयरिंग आमंत्रण और `aws-lc-rs` द्वारा `RS256`/`RS384`/`RS512`/`ES256`/`ES384` JWT व `iss`/`sub`/`aud` सत्यापित करता है।
 
-## मापा गया रिलीज़ प्रदर्शन (`--release`)
+## मापा गया रिलीज़ प्रदर्शन (`--release`, Apple Silicon `v1.1.0`)
 
-- **सिंगल स्टैटिक बाइनरी**: ~6.5 MiB (`6,810,272` बाइट्स, macOS रिलीज़ बिल्ड)।
-- **रेडैक्टर थ्रूपुट (32 MiB / 20 सीक्रेट्स)**: `651.43–1,181.39 MB/s` (`>= 500 MB/s` SLA)।
-- **लोकल `nexv run` औसत ओवरहेड (20 रन)**: `4.28–4.70 ms` (`< 10 ms` SLA)।
+- **रेडैक्टर थ्रूपुट (32 MiB / 20 सीक्रेट्स)**: `1388.82 MB/s` (`>= 500 MB/s` SLA)।
+- **लोकल `nexv run` औसत ओवरहेड (20 रन)**: `5.40 ms` (`< 10 ms` SLA)।
 
 ---
 
@@ -55,15 +55,18 @@ nexv set API_KEY                 # शेल हिस्ट्री के ब
 nexv run -- cargo test           # मेमोरी इंजेक्शन व लाइव आउटपुट रेडैक्शन के साथ चलाएँ
 nexv agent guard --install       # Claude/Codex/Cursor/Antigravity हुक्स इंस्टॉल करें
 nexv agent allow -- cargo test   # एजेंट के लिए सुरक्षित कमांड स्वीकृत करें
-nexv audit verify                # पूरी BLAKE3 + Ed25519 ऑडिट चेन सत्यापित करें
+nexv audit verify                # ऑडिट चेन व हाइब्रिड PQ चेकपॉइंट सत्यापित करें
+nexv audit checkpoint            # Ed25519 + ML-DSA-65 चेकपॉइंट मैन्युअल रूप से जोड़ें
+nexv vault status                # alg_suite (v1 / v2-pq-hybrid) व सदस्य स्थिति देखें
+nexv vault upgrade --pq          # मौजूदा v1 वॉल्ट को बिना आइटम री-एन्क्रिप्ट किए अपग्रेड करें
 ```
 
 | श्रेणी | मुख्य कमांड |
 | --- | --- |
-| इनिशियलाइज़ेशन व डिवाइस | `nexv init`, `nexv device show`, `nexv device pair`, `nexv recovery generate/restore` |
+| इनिशियलाइज़ेशन, PQ व डिवाइस | `nexv init`, `nexv device show`, `nexv device pair`, `nexv vault status`, `nexv vault upgrade --pq [--rotate-dek]`, `nexv recovery generate/restore` |
 | सीक्रेट्स | `nexv set`, `nexv get`, `nexv list`, `nexv rm`, `nexv import --shred` |
 | निष्पादन व एजेंट | `nexv run -- <cmd>`, `nexv agent guard --install`, `nexv agent allow/deny` |
-| ऑडिट व टीम सिंक | `nexv audit verify/log`, `nexv sync`, `nexv grant`, `nexv revoke`, `nexv members`, `nexv machine issue` |
+| ऑडिट व टीम सिंक | `nexv audit verify/checkpoint/log`, `nexv sync`, `nexv grant`, `nexv revoke`, `nexv members`, `nexv machine issue` |
 | रिले व Linux | `nexv serve --data <dir>`, `nexv unlock --ttl <sec>` / `nexv lock` |
 
 ## महत्वपूर्ण नोट्स व विस्तृत अंग्रेज़ी दस्तावेज़

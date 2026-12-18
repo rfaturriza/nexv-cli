@@ -75,7 +75,7 @@ impl Config {
         let project_nonce = hex::encode(random::<16>()?);
         Ok(Self {
             format: 1,
-            project_id: Self::project_id(owner, &project_nonce),
+            project_id: Self::project_id(&owner, &project_nonce),
             project_nonce,
             owner,
             required: BTreeMap::new(),
@@ -83,7 +83,7 @@ impl Config {
     }
 
     #[must_use]
-    pub fn project_id(owner: PublicDevice, nonce: &str) -> String {
+    pub fn project_id(owner: &PublicDevice, nonce: &str) -> String {
         let mut hash = blake3::Hasher::new_derive_key("nexv/v1/project");
         hash.update(owner.fingerprint().as_bytes());
         hash.update(nonce.as_bytes());
@@ -103,11 +103,12 @@ impl Config {
     /// # Errors
     /// Validates the project identity and per-environment schema.
     pub fn validate(&self) -> Result<()> {
+        self.owner.validate()?;
         ensure!(
             self.format == 1
                 && self.project_nonce.len() == 32
                 && hex::decode(&self.project_nonce).is_ok()
-                && self.project_id == Self::project_id(self.owner, &self.project_nonce),
+                && self.project_id == Self::project_id(&self.owner, &self.project_nonce),
             "project identity mismatch or unsupported format"
         );
         for (env, names) in &self.required {

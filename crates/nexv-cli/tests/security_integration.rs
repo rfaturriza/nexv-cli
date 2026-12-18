@@ -61,6 +61,8 @@ fn binary_agent_hook_filters_stdio_and_blocks_restricted_commands() -> Result<()
         ["get", "SECRET"].as_slice(),
         &["init"],
         &["recovery", "generate", "kit"],
+        &["vault", "upgrade", "--pq"],
+        &["audit", "checkpoint"],
     ] {
         let out = Command::new(nexv_bin())
             .args(args)

@@ -10,29 +10,29 @@ Gerenciador de segredos em binário único e firewall de credenciais para agente
 
 ```mermaid
 flowchart LR
-    Keyring["OS Keyring / Argon2id Headless"] -->|Seed 32B| Identity["Identidade Ed25519 + X25519"]
-    Identity -->|HPKE Unwrap| DEK["DEK de Ambiente 256-bit"]
+    Keyring["OS Keyring / Argon2id Headless"] -->|Seed 32B -> HKDF| Identity["Ed25519+X25519 & ML-DSA-65+ML-KEM-768"]
+    Identity -->|v2-pq-hybrid / v1| DEK["DEK de Ambiente 256-bit"]
     Vault["Cofre SQLite (WAL, 0600)"] -->|AES-256-GCM + AAD| DEK
     DEK -->|LockedBuffer| Runner["Supervisor nexv run"]
-    Audit["Log BLAKE3 + Ed25519 (Write-Ahead)"] -->|Commit Obrigatório Antes| Runner
+    Audit["BLAKE3 + Ed25519 + Checkpoints ML-DSA-65"] -->|Commit Obrigatório Antes| Runner
     Runner -->|stdout/stderr Mascarados| Terminal["Desenvolvedor / Agente IA"]
-    Identity -->|Deltas Cifrados + JWT OIDC| Relay["Relay Zero-Knowledge nexv serve"]
+    Identity -->|Deltas Assinatura Dupla + JWT| Relay["Relay Zero-Knowledge nexv serve"]
 ```
 
 ## Garantias de Segurança
 
 - **Zero `.env` em texto puro no repositório**: O diretório do projeto guarda apenas `nexv.toml` (identificador do projeto e lista de nomes obrigatórios). Cofres e auditorias ficam isolados fora do repositório em pasta `0700` (`NEXV_HOME`).
+- **Envelope Híbrido Pós-Quântico & Cripto-Agilidade (`v2-pq-hybrid`)**: Novos ambientes usam por padrão `X25519 + ML-KEM-768` (NIST FIPS 203) via `HKDF-SHA256` vinculado ao transcript completo (`alg_suite`), mantendo total retrocompatibilidade com cofres `v1`. Apenas a seed de 32 bytes fica no chaveiro do SO (bem abaixo do limite de 2.560 bytes no Windows), expandindo chaves PQC em `LockedBuffer` antes de zerar com `zeroize`. Migre cofres antigos no local com `nexv vault upgrade --pq`.
 - **Memória protegida (`LockedBuffer`)**: Chaves e segredos são alocados em páginas bloqueadas contra swap (`mlock` / `VirtualLock`) e zerados via `zeroize` antes do desmapeamento. Core dumps são desativados (`RLIMIT_CORE = 0`, `PR_SET_DUMPABLE = 0` no Linux e `PT_DENY_ATTACH` em builds release no macOS).
 - **Firewall de Agentes de IA**: Inspeção de processos pai e variáveis de ambiente detecta Claude Code, Codex CLI, Cursor, Windsurf, Antigravity e runners MCP, bloqueando `nexv get` / `recovery` / `revoke` e permitindo via `nexv run` apenas comandos aprovados por `nexv agent allow -- <cmd>`.
 - **Mascaramento em streaming entre chunks**: Um DFA `aho-corasick` (`prefilter(false)`) com janela deslizante substitui segredos (`>= 6` bytes) em forma bruta, Base64 (padrão/URL-safe, com/sem padding) e codificação percentual URL por `<redacted:NOME_CHAVE>`, mesmo divididos em fronteiras de 1 byte.
-- **Auditoria local verificável**: Todo acesso grava antes da descriptografia uma entrada encadeada com `BLAKE3` e assinada com `Ed25519` em `audit-<fingerprint>.sqlite`.
-- **Sync Zero-Knowledge e OIDC Policy Gate**: O relay `nexv serve` nunca recebe DEKs nem segredos em claro e valida JWTs OIDC (`RS256`/`RS384`/`RS512`/`ES256`/`ES384` via `aws-lc-rs`) contra `iss`, `sub` e `aud`.
+- **Auditoria local verificável + Checkpoints PQ**: Todo acesso grava antes da descriptografia uma entrada `BLAKE3` + `Ed25519` em `audit-<fingerprint>.sqlite`, além de âncoras híbridas `Ed25519 + ML-DSA-65` (NIST FIPS 204) a cada 100 eventos ou sob demanda via `nexv audit checkpoint`.
+- **Sync Zero-Knowledge e OIDC Policy Gate**: O relay `nexv serve` nunca recebe DEKs nem segredos em claro, valida commits/convites com dupla assinatura e valida JWTs OIDC (`RS256`/`RS384`/`RS512`/`ES256`/`ES384` via `aws-lc-rs`) contra `iss`, `sub` e `aud`.
 
-## Desempenho Medido (`--release`)
+## Desempenho Medido (`--release`, Apple Silicon `v1.1.0`)
 
-- **Binário estático único**: ~6,5 MiB (`6.810.272` bytes no build release macOS).
-- **Vazão do redator (stream de 32 MiB / 20 segredos)**: `651,43–1.181,39 MB/s` (SLA `>= 500 MB/s`).
-- **Sobrecarga média local do `nexv run` (20 execuções)**: `4,28–4,70 ms` (SLA `< 10 ms`).
+- **Vazão do redator (stream de 32 MiB / 20 segredos)**: `1388,82 MB/s` (SLA `>= 500 MB/s`).
+- **Sobrecarga média local do `nexv run` (20 execuções)**: `5,40 ms` (SLA `< 10 ms`).
 
 ---
 
@@ -55,15 +55,18 @@ nexv set API_KEY                 # Grava segredo sem histórico do shell (--stdi
 nexv run -- cargo test           # Injeta em memória e censura stdout/stderr em tempo real
 nexv agent guard --install       # Instala hooks para Claude, Codex, Cursor e Antigravity
 nexv agent allow -- cargo test   # Aprova comando exato para execução restrita por agente
-nexv audit verify                # Verifica integridade completa da cadeia BLAKE3 + Ed25519
+nexv audit verify                # Verifica a cadeia e checkpoints híbridos PQ
+nexv audit checkpoint            # Registra âncora Ed25519 + ML-DSA-65
+nexv vault status                # Exibe alg_suite (v1 / v2-pq-hybrid) e membros
+nexv vault upgrade --pq          # Migra cofre v1 para v2-pq-hybrid sem recifrar itens
 ```
 
 | Grupo | Comandos Principais |
 | --- | --- |
-| Inicialização & Dispositivos | `nexv init`, `nexv device show`, `nexv device pair`, `nexv recovery generate/restore` |
+| Inicialização, PQ & Dispositivos | `nexv init`, `nexv device show`, `nexv device pair`, `nexv vault status`, `nexv vault upgrade --pq [--rotate-dek]`, `nexv recovery generate/restore` |
 | Segredos | `nexv set`, `nexv get`, `nexv list`, `nexv rm`, `nexv import --shred` |
 | Execução & Agentes | `nexv run -- <cmd>`, `nexv agent guard --install`, `nexv agent allow/deny` |
-| Auditoria & Equipe | `nexv audit verify/log`, `nexv sync`, `nexv grant`, `nexv revoke`, `nexv members`, `nexv machine issue` |
+| Auditoria & Equipe | `nexv audit verify/checkpoint/log`, `nexv sync`, `nexv grant`, `nexv revoke`, `nexv members`, `nexv machine issue` |
 | Relay & Linux Headless | `nexv serve --data <dir>`, `nexv unlock --ttl <seg>` / `nexv lock` |
 
 ## Observações & Documentação Completa (Inglês)

@@ -10,6 +10,19 @@ use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 mod export;
 pub use export::{Filter, Format, export};
 
+pub const PQ_CHECKPOINT_INTERVAL: i64 = 100;
+const PQ_CHECKPOINT_DOMAIN: &[u8] = b"nexv/v2/pq-checkpoint";
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct PqCheckpoint {
+    pub id: i64,
+    pub position: i64,
+    pub digest: String,
+    pub ed25519_sig: String,
+    pub mldsa65_sig: String,
+    pub created_at: String,
+}
+
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Event {
@@ -28,7 +41,7 @@ pub struct Event {
 impl Event {
     /// # Errors
     /// Fails when the system time cannot be formatted.
-    pub fn new(scope: &Scope, operation: &str, actor: &str, device: PublicDevice) -> Result<Self> {
+    pub fn new(scope: &Scope, operation: &str, actor: &str, device: &PublicDevice) -> Result<Self> {
         Ok(Self {
             timestamp: OffsetDateTime::now_utc().format(&Rfc3339)?,
             project_id: scope.project_id.clone(),
@@ -74,7 +87,15 @@ fn witness(position: i64, digest: &[u8; 32]) -> Result<Vec<u8>> {
     ))?)
 }
 
-fn checkpoint(db: &Connection, public: PublicDevice) -> Result<(i64, [u8; 32])> {
+fn pq_witness(position: i64, digest: &[u8; 32]) -> Result<Vec<u8>> {
+    Ok(serde_json::to_vec(&(
+        "nexv/v2/pq-checkpoint",
+        position,
+        digest,
+    ))?)
+}
+
+fn checkpoint(db: &Connection, public: &PublicDevice) -> Result<(i64, [u8; 32])> {
     let (position, bytes, signature) = db
         .query_row(
             "SELECT position,digest,signature FROM checkpoint WHERE id=1",
@@ -104,6 +125,30 @@ fn set_checkpoint(db: &Connection, id: &Identity, position: i64, digest: &[u8; 3
     Ok(())
 }
 
+fn insert_pq_checkpoint(
+    db: &Connection,
+    id: &Identity,
+    position: i64,
+    digest: &[u8; 32],
+) -> Result<PqCheckpoint> {
+    let created_at = OffsetDateTime::now_utc().format(&Rfc3339)?;
+    let msg = pq_witness(position, digest)?;
+    let ed25519_sig = id.sign(&msg)?;
+    let mldsa65_sig = id.sign_pq(PQ_CHECKPOINT_DOMAIN, &msg)?;
+    db.execute(
+        "INSERT INTO pq_checkpoints (position,digest,ed25519_sig,mldsa65_sig,created_at) VALUES(?1,?2,?3,?4,?5)",
+        params![position, digest.as_slice(), &ed25519_sig, &mldsa65_sig, &created_at],
+    )?;
+    Ok(PqCheckpoint {
+        id: db.last_insert_rowid(),
+        position,
+        digest: hex::encode(digest),
+        ed25519_sig,
+        mldsa65_sig,
+        created_at,
+    })
+}
+
 impl Audit {
     /// # Errors
     /// Requires private disk storage. Only new devices may initialize a log.
@@ -113,8 +158,8 @@ impl Audit {
         let new = !path.try_exists()?;
         ensure!(!new || initialize, "missing audit database");
         let mut db = storage::database(&path)?;
+        let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
         if new {
-            let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
             tx.execute_batch(
                 "CREATE TABLE audit_events (
               position INTEGER PRIMARY KEY, payload BLOB NOT NULL, prev_hash BLOB NOT NULL,
@@ -128,8 +173,22 @@ impl Audit {
                 BEGIN SELECT RAISE(ABORT,'append-only audit'); END;",
             )?;
             set_checkpoint(&tx, id, 0, &[0; 32])?;
-            tx.commit()?;
         }
+        tx.execute_batch(
+            "CREATE TABLE IF NOT EXISTS pq_checkpoints (
+              id INTEGER PRIMARY KEY AUTOINCREMENT,
+              position INTEGER NOT NULL,
+              digest BLOB NOT NULL,
+              ed25519_sig TEXT NOT NULL,
+              mldsa65_sig TEXT NOT NULL,
+              created_at TEXT NOT NULL
+            ) STRICT;
+            CREATE TRIGGER IF NOT EXISTS reject_pq_checkpoint_update BEFORE UPDATE ON pq_checkpoints
+                BEGIN SELECT RAISE(ABORT,'append-only pq audit checkpoints'); END;
+            CREATE TRIGGER IF NOT EXISTS reject_pq_checkpoint_delete BEFORE DELETE ON pq_checkpoints
+                BEGIN SELECT RAISE(ABORT,'append-only pq audit checkpoints'); END;",
+        )?;
+        tx.commit()?;
         Ok(Self { db, public })
     }
 
@@ -145,7 +204,7 @@ impl Audit {
         let tx = self
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let (position, prev) = checkpoint(&tx, self.public)?;
+        let (position, prev) = checkpoint(&tx, &self.public)?;
         let last: i64 = tx.query_row(
             "SELECT coalesce(max(position),0) FROM audit_events",
             [],
@@ -178,39 +237,140 @@ impl Audit {
             ],
         )?;
         set_checkpoint(&tx, id, next, &digest)?;
+        if next % PQ_CHECKPOINT_INTERVAL == 0 {
+            let _ = insert_pq_checkpoint(&tx, id, next, &digest)?;
+        }
         tx.commit()?;
         Ok(())
     }
 
+    /// Write a dual-signed (`Ed25519` + `ML-DSA-65`) post-quantum anchor checkpoint for the
+    /// current journal head.
+    ///
     /// # Errors
-    /// Validates canonical payloads, positions, hash links, signatures and the
-    /// signed high-water mark in a single read transaction.
+    /// Fails if the journal tail does not match the high-water mark or signing fails.
+    pub fn checkpoint_pq(&mut self, id: &Identity) -> Result<PqCheckpoint> {
+        ensure!(id.public() == self.public, "incorrect audit identity");
+        let tx = self
+            .db
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let (position, digest) = checkpoint(&tx, &self.public)?;
+        let last: i64 = tx.query_row(
+            "SELECT coalesce(max(position),0) FROM audit_events",
+            [],
+            |row| row.get(0),
+        )?;
+        ensure!(
+            position == last,
+            "audit tail mismatch at row {}",
+            position.min(last) + 1
+        );
+        if position > 0 {
+            let tail: Vec<u8> = tx.query_row(
+                "SELECT entry_hash FROM audit_events WHERE position=?1",
+                [position],
+                |r| r.get(0),
+            )?;
+            ensure!(tail == digest, "modified audit tail at row {position}");
+        }
+        let cp = insert_pq_checkpoint(&tx, id, position, &digest)?;
+        tx.commit()?;
+        Ok(cp)
+    }
+
+    /// # Errors
+    /// Validates canonical payloads, positions, hash links, `Ed25519` signatures, the signed
+    /// high-water mark, and every dual-signed post-quantum checkpoint in one read transaction.
     pub fn verify(&mut self) -> Result<Vec<Record>> {
+        Ok(self.verify_with_checkpoints()?.0)
+    }
+
+    /// # Errors
+    /// Validates the full event chain and all post-quantum hybrid anchor checkpoints.
+    pub fn verify_with_checkpoints(&mut self) -> Result<(Vec<Record>, Vec<PqCheckpoint>)> {
         let tx = self.db.transaction()?;
-        let (last, head) = checkpoint(&tx, self.public)?;
-        let mut stmt=tx.prepare("SELECT position,payload,prev_hash,entry_hash,signature FROM audit_events ORDER BY position")?;
+        let (last, head) = checkpoint(&tx, &self.public)?;
+        let mut stmt = tx.prepare(
+            "SELECT position,payload,prev_hash,entry_hash,signature FROM audit_events ORDER BY position",
+        )?;
         let mut rows = stmt.query([])?;
         let mut prev = [0u8; 32];
         let mut records = Vec::new();
         let mut expected = 1;
         while let Some(row) = rows.next()? {
-            let record = verify_row(row, self.public, expected, &prev)
+            let record = verify_row(row, &self.public, expected, &prev)
                 .with_context(|| format!("invalid audit row {expected}"))?;
             hex::decode_to_slice(&record.entry_hash, &mut prev)?;
             records.push(record);
             expected += 1;
         }
+        drop(rows);
+        drop(stmt);
         ensure!(
             last == expected - 1 && head == prev,
             "audit truncation or invalid checkpoint at row {expected}"
         );
-        Ok(records)
+
+        let mut cp_stmt = tx.prepare(
+            "SELECT id,position,digest,ed25519_sig,mldsa65_sig,created_at FROM pq_checkpoints ORDER BY id",
+        )?;
+        let mut cp_rows = cp_stmt.query([])?;
+        let mut checkpoints = Vec::new();
+        let mut prev_pos = 0_i64;
+        while let Some(row) = cp_rows.next()? {
+            let cp = verify_pq_checkpoint_row(row, &self.public, &records, last, prev_pos)?;
+            prev_pos = cp.position;
+            checkpoints.push(cp);
+        }
+        Ok((records, checkpoints))
     }
+}
+
+fn verify_pq_checkpoint_row(
+    row: &rusqlite::Row<'_>,
+    public: &PublicDevice,
+    records: &[Record],
+    last: i64,
+    prev_pos: i64,
+) -> Result<PqCheckpoint> {
+    let id: i64 = row.get(0)?;
+    let position: i64 = row.get(1)?;
+    let digest_blob: Vec<u8> = row.get(2)?;
+    let ed25519_sig: String = row.get(3)?;
+    let mldsa65_sig: String = row.get(4)?;
+    let created_at: String = row.get(5)?;
+    let ctx = || format!("invalid PQ checkpoint {id}");
+    ensure!(
+        position >= prev_pos && position >= 0 && position <= last,
+        "invalid PQ checkpoint {id} position {position}"
+    );
+    let mut expected = [0_u8; 32];
+    if position > 0 {
+        let idx = usize::try_from(position - 1)?;
+        hex::decode_to_slice(&records[idx].entry_hash, &mut expected)?;
+    }
+    ensure!(
+        digest_blob.as_slice() == expected.as_slice(),
+        "invalid PQ checkpoint {id} digest at position {position}"
+    );
+    let msg = pq_witness(position, &expected)?;
+    public.verify(&msg, &ed25519_sig).with_context(ctx)?;
+    public
+        .verify_pq(PQ_CHECKPOINT_DOMAIN, &msg, &mldsa65_sig)
+        .with_context(ctx)?;
+    Ok(PqCheckpoint {
+        id,
+        position,
+        digest: hex::encode(expected),
+        ed25519_sig,
+        mldsa65_sig,
+        created_at,
+    })
 }
 
 fn verify_row(
     row: &rusqlite::Row<'_>,
-    public: PublicDevice,
+    public: &PublicDevice,
     position: i64,
     prev: &[u8; 32],
 ) -> Result<Record> {
@@ -261,11 +421,11 @@ mod tests {
         let mut audit = Audit::open(&data, &id, true)?;
         let scope = test_scope();
 
-        let mut e1 = Event::new(&scope, "set", "human", id.public())?;
+        let mut e1 = Event::new(&scope, "set", "human", &id.public())?;
         e1.variables = vec!["DB_URL".into()];
         audit.append(&id, &e1)?;
 
-        let mut e2 = Event::new(&scope, "run", "ai_agent", id.public())?;
+        let mut e2 = Event::new(&scope, "run", "ai_agent", &id.public())?;
         e2.variables = vec!["DB_URL".into()];
         e2.executable = Some("cargo".into());
         audit.append(&id, &e2)?;
@@ -305,8 +465,8 @@ mod tests {
             let id = Identity::from_seed(&generate_key()?)?;
             let mut audit = Audit::open(&data, &id, true)?;
             let scope = test_scope();
-            audit.append(&id, &Event::new(&scope, "init", "human", id.public())?)?;
-            audit.append(&id, &Event::new(&scope, "run", "human", id.public())?)?;
+            audit.append(&id, &Event::new(&scope, "init", "human", &id.public())?)?;
+            audit.append(&id, &Event::new(&scope, "run", "human", &id.public())?)?;
 
             audit.db.execute("DROP TRIGGER reject_update", [])?;
             match column {
@@ -361,8 +521,8 @@ mod tests {
         let id = Identity::from_seed(&generate_key()?)?;
         let mut audit = Audit::open(&data, &id, true)?;
         let scope = test_scope();
-        audit.append(&id, &Event::new(&scope, "init", "human", id.public())?)?;
-        audit.append(&id, &Event::new(&scope, "run", "human", id.public())?)?;
+        audit.append(&id, &Event::new(&scope, "init", "human", &id.public())?)?;
+        audit.append(&id, &Event::new(&scope, "run", "human", &id.public())?)?;
 
         let mut cp_digest: Vec<u8> =
             audit
@@ -384,6 +544,80 @@ mod tests {
             .execute("DELETE FROM audit_events WHERE position=2", [])?;
         let err = format!("{:#}", audit.verify().unwrap_err());
         assert!(err.contains("truncation") || err.contains("row 2"), "{err}");
+        Ok(())
+    }
+
+    #[test]
+    fn hybrid_pq_checkpoints_auto_interval_migration_and_tamper_detection() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let data = temp.path().join("private");
+        storage::private_dir(&data)?;
+        let id = Identity::from_seed(&generate_key()?)?;
+        let scope = test_scope();
+
+        // Create authentic v1 audit database without pq_checkpoints table.
+        let path = data.join(format!("audit-{}.sqlite", id.public().fingerprint()));
+        let legacy_db = storage::database(&path)?;
+        legacy_db.execute_batch(
+            "CREATE TABLE audit_events (
+               position INTEGER PRIMARY KEY, payload BLOB NOT NULL, prev_hash BLOB NOT NULL,
+               entry_hash BLOB NOT NULL, signature TEXT NOT NULL
+             ) STRICT;
+             CREATE TABLE checkpoint (id INTEGER PRIMARY KEY CHECK(id=1),position INTEGER NOT NULL,
+               digest BLOB NOT NULL,signature TEXT NOT NULL) STRICT;
+             CREATE TRIGGER reject_update BEFORE UPDATE ON audit_events
+               BEGIN SELECT RAISE(ABORT,'append-only audit'); END;
+             CREATE TRIGGER reject_delete BEFORE DELETE ON audit_events
+               BEGIN SELECT RAISE(ABORT,'append-only audit'); END;",
+        )?;
+        set_checkpoint(&legacy_db, &id, 0, &[0; 32])?;
+        drop(legacy_db);
+
+        // Reopen adds pq_checkpoints idempotently; append 100 events triggers auto PQ checkpoint.
+        let mut audit = Audit::open(&data, &id, false)?;
+        for _ in 0..PQ_CHECKPOINT_INTERVAL {
+            audit.append(&id, &Event::new(&scope, "run", "human", &id.public())?)?;
+        }
+        let cp = audit.checkpoint_pq(&id)?;
+        assert_eq!(cp.position, PQ_CHECKPOINT_INTERVAL);
+        let (records, checkpoints) = audit.verify_with_checkpoints()?;
+        assert_eq!(records.len(), 100);
+        assert_eq!(checkpoints.len(), 2);
+        assert_eq!(checkpoints[0].position, 100);
+        assert_eq!(checkpoints[1].position, 100);
+
+        // Append-only triggers block mutations on pq_checkpoints.
+        assert!(
+            audit
+                .db
+                .execute("UPDATE pq_checkpoints SET position=1 WHERE id=1", [])
+                .is_err()
+        );
+        assert!(
+            audit
+                .db
+                .execute("DELETE FROM pq_checkpoints WHERE id=1", [])
+                .is_err()
+        );
+
+        // 1-bit tamper on ML-DSA-65 signature is detected by verify_with_checkpoints().
+        audit
+            .db
+            .execute("DROP TRIGGER reject_pq_checkpoint_update", [])?;
+        let mut sig_bytes = base64::Engine::decode(
+            &base64::engine::general_purpose::STANDARD,
+            &checkpoints[0].mldsa65_sig,
+        )?;
+        sig_bytes[0] ^= 0x01;
+        audit.db.execute(
+            "UPDATE pq_checkpoints SET mldsa65_sig=?1 WHERE id=1",
+            [base64::Engine::encode(
+                &base64::engine::general_purpose::STANDARD,
+                &sig_bytes,
+            )],
+        )?;
+        let err = format!("{:#}", audit.verify().unwrap_err());
+        assert!(err.contains("PQ checkpoint 1"), "{err}");
         Ok(())
     }
 }

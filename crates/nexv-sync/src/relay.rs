@@ -208,7 +208,7 @@ impl Relay {
                 &tx,
                 &scope,
                 project,
-                packet.device,
+                &packet.device,
                 &invite,
                 now,
                 max_invites,
@@ -218,20 +218,20 @@ impl Relay {
                 &scope,
                 project,
                 head.as_ref(),
-                packet.device,
+                &packet.device,
                 &code,
                 &fingerprint,
                 now,
             )?,
             Request::Push { commit } => {
-                handle_push(&tx, &scope, project, head.as_ref(), packet.device, &commit)?
+                handle_push(&tx, &scope, project, head.as_ref(), &packet.device, &commit)?
             }
             Request::Pull { after } => handle_pull(
                 &tx,
                 &scope,
                 project,
                 head.as_ref(),
-                packet.device,
+                &packet.device,
                 packet.oidc_token.as_deref(),
                 oidc.as_ref(),
                 after,
@@ -395,12 +395,12 @@ fn handle_pair(
     tx: &Transaction<'_>,
     scope: &str,
     project: &Project,
-    device: PublicDevice,
+    device: &PublicDevice,
     invite: &Invitation,
     now: i64,
     max_invites: i64,
 ) -> RelayResult<Response> {
-    if invite.device != device {
+    if &invite.device != device {
         return Err(unauthorized(anyhow!("pairing identity mismatch")));
     }
     invite.verify(project, now).map_err(unauthorized)?;
@@ -433,12 +433,12 @@ fn handle_redeem(
     scope: &str,
     project: &Project,
     head: Option<&Head>,
-    device: PublicDevice,
+    device: &PublicDevice,
     code: &str,
     fingerprint: &str,
     now: i64,
 ) -> RelayResult<Response> {
-    require_admin(head, project.owner, device, now).map_err(unauthorized)?;
+    require_admin(head, &project.owner, device, now).map_err(unauthorized)?;
     let data: Vec<u8> = tx
         .query_row(
             "SELECT data FROM invitations WHERE scope=?1 AND code=?2",
@@ -448,7 +448,7 @@ fn handle_redeem(
         .map_err(conflict)?;
     let invite: Invitation = serde_json::from_slice(&data).map_err(conflict)?;
     invite.verify(project, now).map_err(conflict)?;
-    if invite.device.fingerprint() != fingerprint {
+    if invite.device.pairing_fingerprint().map_err(conflict)? != fingerprint {
         return Err(conflict(anyhow!("wrong fingerprint")));
     }
     tx.execute(
@@ -464,10 +464,10 @@ fn handle_push(
     scope: &str,
     project: &Project,
     head: Option<&Head>,
-    device: PublicDevice,
+    device: &PublicDevice,
     commit: &Commit,
 ) -> RelayResult<Response> {
-    if commit.author != device {
+    if &commit.author != device {
         return Err(unauthorized(anyhow!("wrong author")));
     }
     let next = commit.apply(project, head).map_err(conflict)?;
@@ -494,7 +494,7 @@ fn handle_pull(
     scope: &str,
     project: &Project,
     head: Option<&Head>,
-    device: PublicDevice,
+    device: &PublicDevice,
     oidc_token: Option<&str>,
     oidc: &dyn JwksProvider,
     after: u64,
@@ -508,7 +508,7 @@ fn handle_pull(
                 .map_err(unauthorized)?;
             verify_jwt(token, policy, oidc, now).map_err(unauthorized)?;
         }
-    } else if device != project.owner {
+    } else if !project.owner.matches_identity(device) {
         return Err(unauthorized(anyhow!("unknown environment")));
     }
     let remote = head.map_or(0, |h| h.revision);
@@ -618,14 +618,14 @@ fn write_json_response(
 
 fn require_admin(
     head: Option<&Head>,
-    owner: PublicDevice,
-    caller: PublicDevice,
+    owner: &PublicDevice,
+    caller: &PublicDevice,
     now: i64,
 ) -> Result<()> {
     let role = if let Some(head) = head {
         Some(head.state.member(caller, now)?.1.role)
     } else {
-        (caller == owner).then_some(Role::Admin)
+        owner.matches_identity(caller).then_some(Role::Admin)
     };
     ensure!(
         role.context("unknown identity")? == Role::Admin,

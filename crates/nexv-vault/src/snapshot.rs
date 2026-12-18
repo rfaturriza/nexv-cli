@@ -1,7 +1,9 @@
 use crate::{MAX_ITEMS, MAX_TOTAL, MAX_VALUE, Scope, validate_env, validate_name};
 use anyhow::{Context, Result, ensure};
 use base64::{Engine, engine::general_purpose::STANDARD};
-use nexv_crypto::{Identity, LockedBuffer, PublicDevice, Sealed, WrappedKey, generate_key};
+use nexv_crypto::{
+    AlgSuite, Identity, LockedBuffer, PublicDevice, Sealed, WrappedKey, generate_key,
+};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -75,6 +77,8 @@ pub struct Item {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct Snapshot {
+    #[serde(default = "AlgSuite::v1", skip_serializing_if = "AlgSuite::is_v1")]
+    pub alg_suite: AlgSuite,
     pub scope: Scope,
     pub epoch: u64,
     /// Monotonic across removals, imports, and rotation.
@@ -85,25 +89,40 @@ pub struct Snapshot {
     pub allowed: BTreeSet<String>,
 }
 
+#[allow(clippy::too_many_arguments)]
 fn wrap_context(
+    alg_suite: AlgSuite,
     scope: &Scope,
     epoch: u64,
     name: &str,
-    device: PublicDevice,
+    device: &PublicDevice,
     role: Role,
     expires: Option<i64>,
     oidc: Option<&OidcPolicy>,
 ) -> Result<Vec<u8>> {
-    Ok(serde_json::to_vec(&(
-        "nexv/v1/member",
-        scope,
-        epoch,
-        name,
-        device,
-        role,
-        expires,
-        oidc,
-    ))?)
+    match alg_suite {
+        AlgSuite::V1X25519Aes256Gcm => Ok(serde_json::to_vec(&(
+            "nexv/v1/member",
+            scope,
+            epoch,
+            name,
+            device,
+            role,
+            expires,
+            oidc,
+        ))?),
+        AlgSuite::V2X25519MlKem768Aes256Gcm => Ok(serde_json::to_vec(&(
+            "nexv/v2/member",
+            alg_suite,
+            scope,
+            epoch,
+            name,
+            device,
+            role,
+            expires,
+            oidc,
+        ))?),
+    }
 }
 
 /// # Errors
@@ -122,9 +141,26 @@ impl Snapshot {
     /// # Errors
     /// Fails if generating or wrapping the first data key fails.
     pub fn create(scope: Scope, owner: PublicDevice) -> Result<Self> {
+        let alg_suite = if owner.has_pq() {
+            AlgSuite::V2X25519MlKem768Aes256Gcm
+        } else {
+            AlgSuite::V1X25519Aes256Gcm
+        };
+        Self::create_with_suite(scope, owner, alg_suite)
+    }
+
+    /// # Errors
+    /// Creates an environment snapshot pinned to a specific [`AlgSuite`].
+    pub fn create_with_suite(
+        scope: Scope,
+        owner: PublicDevice,
+        alg_suite: AlgSuite,
+    ) -> Result<Self> {
         scope.validate()?;
+        owner.validate()?;
         let key = generate_key()?;
         let mut state = Self {
+            alg_suite,
             scope,
             epoch: 1,
             counter: 0,
@@ -149,6 +185,16 @@ impl Snapshot {
         let mut devices = BTreeSet::new();
         for (name, member) in &self.members {
             validate_env(name)?;
+            member.device.validate()?;
+            member.wrapped.validate()?;
+            ensure!(
+                member.wrapped.alg_suite == self.alg_suite,
+                "member envelope suite mismatch"
+            );
+            ensure!(
+                self.alg_suite != AlgSuite::V2X25519MlKem768Aes256Gcm || member.device.has_pq(),
+                "post-quantum environment requires ML-KEM-768 keys for every member"
+            );
             ensure!(
                 devices.insert(member.device.signing)
                     && (member.expires.is_none() || member.role == Role::Injector),
@@ -202,11 +248,12 @@ impl Snapshot {
 
     /// # Errors
     /// Fails for a revoked, expired or unknown identity.
-    pub fn member(&self, device: PublicDevice, now: i64) -> Result<(&str, &Member)> {
+    pub fn member(&self, device: &PublicDevice, now: i64) -> Result<(&str, &Member)> {
+        device.validate()?;
         let (name, member) = self
             .members
             .iter()
-            .find(|(_, m)| m.device == device)
+            .find(|(_, m)| m.device.matches_identity(device))
             .context("device has no access to this environment")?;
         ensure!(
             member.expires.is_none_or(|end| now < end),
@@ -218,14 +265,15 @@ impl Snapshot {
     /// # Errors
     /// Requires a valid key envelope for this device, role and scope.
     pub fn unlock(&self, identity: &Identity, now: i64) -> Result<LockedBuffer> {
-        let (name, m) = self.member(identity.public(), now)?;
+        let (name, m) = self.member(&identity.public(), now)?;
         identity.unwrap_key(
             &m.wrapped,
             &wrap_context(
+                m.wrapped.alg_suite,
                 &self.scope,
                 self.epoch,
                 name,
-                m.device,
+                &m.device,
                 m.role,
                 m.expires,
                 m.oidc.as_ref(),
@@ -298,6 +346,11 @@ impl Snapshot {
         oidc: Option<OidcPolicy>,
     ) -> Result<()> {
         validate_env(name)?;
+        device.validate()?;
+        ensure!(
+            self.alg_suite != AlgSuite::V2X25519MlKem768Aes256Gcm || device.has_pq(),
+            "member {name} lacks post-quantum ML-KEM-768 public keys"
+        );
         ensure!(
             self.members.len() < 256
                 && !self.members.contains_key(name)
@@ -317,13 +370,15 @@ impl Snapshot {
             );
             policy.validate()?;
         }
-        let wrapped = device.wrap(
+        let wrapped = device.wrap_with_suite(
+            self.alg_suite,
             key,
             &wrap_context(
+                self.alg_suite,
                 &self.scope,
                 self.epoch,
                 name,
-                device,
+                &device,
                 role,
                 expires,
                 oidc.as_ref(),
@@ -342,6 +397,87 @@ impl Snapshot {
         Ok(())
     }
 
+    /// Upgrade the snapshot envelope in-place (or with full DEK rotation) to `v2-pq-hybrid`.
+    /// Fails closed if any other member or machine lacks ML-KEM-768 public keys.
+    ///
+    /// # Errors
+    /// Requires an active admin identity, valid DEK, and PQ keys on every peer/machine.
+    pub fn upgrade_pq(&self, identity: &Identity, now: i64, rotate_dek: bool) -> Result<Self> {
+        let caller_pub = identity.public();
+        ensure!(
+            caller_pub.has_pq(),
+            "active device identity has no post-quantum keys"
+        );
+        let (caller_name, caller_member) = self.member(&caller_pub, now)?;
+        ensure!(
+            caller_member.role == Role::Admin,
+            "administrator role required"
+        );
+        if self.alg_suite == AlgSuite::V2X25519MlKem768Aes256Gcm && !rotate_dek {
+            self.validate()?;
+            return Ok(self.clone());
+        }
+        let missing: Vec<&str> = self
+            .members
+            .iter()
+            .filter(|(label, member)| label.as_str() != caller_name && !member.device.has_pq())
+            .map(|(label, _)| label.as_str())
+            .collect();
+        ensure!(
+            missing.is_empty(),
+            "cannot upgrade to v2-pq-hybrid while members lack post-quantum keys (re-pair or revoke): {}",
+            missing.join(", ")
+        );
+
+        let existing_dek = self.unlock(identity, now)?;
+        let target_dek = if rotate_dek {
+            generate_key()?
+        } else {
+            existing_dek
+        };
+        let mut next = Self {
+            alg_suite: AlgSuite::V2X25519MlKem768Aes256Gcm,
+            scope: self.scope.clone(),
+            epoch: if rotate_dek {
+                self.epoch.checked_add(1).context("epoch overflow")?
+            } else {
+                self.epoch
+            },
+            counter: self.counter,
+            members: BTreeMap::new(),
+            items: if rotate_dek {
+                BTreeMap::new()
+            } else {
+                self.items.clone()
+            },
+            allowed: self.allowed.clone(),
+        };
+        for (label, member) in &self.members {
+            let member_device = if label == caller_name {
+                caller_pub.clone()
+            } else {
+                member.device.clone()
+            };
+            next.grant_with_oidc(
+                &target_dek,
+                label,
+                member_device,
+                member.role,
+                member.expires,
+                member.oidc.clone(),
+            )?;
+        }
+        if rotate_dek {
+            let old_dek = self.unlock(identity, now)?;
+            for variable in self.items.keys() {
+                let plaintext = self.read(&old_dek, variable)?;
+                next.put(&target_dek, variable, plaintext.expose())?;
+            }
+        }
+        next.validate()?;
+        Ok(next)
+    }
+
     /// Rotate into an independent snapshot. The old one survives any error.
     ///
     /// # Errors
@@ -350,6 +486,7 @@ impl Snapshot {
         ensure!(self.members.contains_key(name), "member not found");
         let new_key = generate_key()?;
         let mut next = Self {
+            alg_suite: self.alg_suite,
             scope: self.scope.clone(),
             epoch: self.epoch.checked_add(1).context("epoch overflow")?,
             counter: self.counter,
@@ -362,7 +499,7 @@ impl Snapshot {
                 next.grant_with_oidc(
                     &new_key,
                     label,
-                    member.device,
+                    member.device.clone(),
                     member.role,
                     member.expires,
                     member.oidc.clone(),
@@ -461,6 +598,72 @@ mod tests {
         let mut no_admin = snap;
         no_admin.members.get_mut("owner").unwrap().role = Role::Viewer;
         assert!(no_admin.validate().is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn v1_compatibility_in_place_pq_upgrade_and_fail_closed_legacy_peer() -> Result<()> {
+        let owner = test_identity()?;
+        let legacy_peer = test_identity()?;
+
+        // Simulate an existing v1 snapshot without any alg_suite/pq fields in JSON.
+        let mut v1 = Snapshot::create_with_suite(
+            test_scope(),
+            owner.public_v1(),
+            AlgSuite::V1X25519Aes256Gcm,
+        )?;
+        let dek = v1.unlock(&owner, 100)?;
+        v1.put(&dek, "API_KEY", b"secret-v1-value")?;
+        v1.grant(&dek, "legacy", legacy_peer.public_v1(), Role::Viewer, None)?;
+
+        let json_bytes = serde_json::to_vec(&v1)?;
+        let text = std::str::from_utf8(&json_bytes)?;
+        assert!(!text.contains("alg_suite"));
+        assert!(!text.contains("pq_wrapping"));
+
+        let reparsed: Snapshot = serde_json::from_slice(&json_bytes)?;
+        assert_eq!(reparsed.alg_suite, AlgSuite::V1X25519Aes256Gcm);
+        assert_eq!(
+            reparsed
+                .read(&reparsed.unlock(&owner, 100)?, "API_KEY")?
+                .expose(),
+            b"secret-v1-value"
+        );
+
+        // Fail closed when a teammate still lacks ML-KEM-768 keys.
+        let err = reparsed.upgrade_pq(&owner, 100, false).unwrap_err();
+        assert!(format!("{err:#}").contains("legacy"));
+
+        // After legacy member rotates/revokes, single-admin in-place upgrade keeps
+        // item ciphertexts, epoch, and counter intact while re-wrapping DEK to v2.
+        let single_admin = reparsed.revoke(&dek, "legacy")?;
+        let single_json = serde_json::to_vec(&single_admin)?;
+        let v1_single: Snapshot = serde_json::from_slice(&single_json)?;
+        assert_eq!(v1_single.alg_suite, AlgSuite::V1X25519Aes256Gcm);
+
+        let upgraded = v1_single.upgrade_pq(&owner, 100, false)?;
+        assert_eq!(upgraded.alg_suite, AlgSuite::V2X25519MlKem768Aes256Gcm);
+        assert_eq!(upgraded.epoch, v1_single.epoch);
+        assert_eq!(upgraded.items, v1_single.items);
+        let upgraded_dek = upgraded.unlock(&owner, 100)?;
+        assert_eq!(
+            upgraded.read(&upgraded_dek, "API_KEY")?.expose(),
+            b"secret-v1-value"
+        );
+
+        // Full --rotate-dek upgrade rotates DEK, increments epoch, and re-encrypts items.
+        let rotated = v1_single.upgrade_pq(&owner, 100, true)?;
+        assert_eq!(rotated.alg_suite, AlgSuite::V2X25519MlKem768Aes256Gcm);
+        assert_eq!(rotated.epoch, v1_single.epoch + 1);
+        assert_ne!(
+            rotated.items["API_KEY"].sealed,
+            v1_single.items["API_KEY"].sealed
+        );
+        let rotated_dek = rotated.unlock(&owner, 100)?;
+        assert_eq!(
+            rotated.read(&rotated_dek, "API_KEY")?.expose(),
+            b"secret-v1-value"
+        );
         Ok(())
     }
 }

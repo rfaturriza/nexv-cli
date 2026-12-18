@@ -10,29 +10,29 @@
 
 ```mermaid
 flowchart LR
-    Keyring["OS 钥匙串 / Argon2id 无头设备"] -->|32字节 Seed| Identity["Ed25519 + X25519 设备身份"]
-    Identity -->|HPKE 解包| DEK["256位 环境 DEK"]
+    Keyring["OS 钥匙串 / Argon2id 无头设备"] -->|32B Seed -> HKDF| Identity["Ed25519+X25519 & ML-DSA-65+ML-KEM-768"]
+    Identity -->|v2-pq-hybrid / v1 解包| DEK["256位 环境 DEK"]
     Vault["SQLite 密钥库 (WAL, 0600)"] -->|AES-256-GCM + AAD| DEK
     DEK -->|LockedBuffer| Runner["nexv run 进程监控器"]
-    Audit["BLAKE3 + Ed25519 预写审计日志"] -->|必须先提交| Runner
+    Audit["BLAKE3 + Ed25519 + ML-DSA-65 检查点"] -->|必须先提交| Runner
     Runner -->|脱敏后的 stdout/stderr| Terminal["开发者 / AI 代理"]
-    Identity -->|签名密文增量 + OIDC JWT| Relay["零知识同步中继 nexv serve"]
+    Identity -->|双签名增量 + OIDC JWT| Relay["零知识同步中继 nexv serve"]
 ```
 
 ## 核心安全保障
 
 - **仓库中零明文 `.env`**：项目目录仅保存 `nexv.toml`（项目标识与环境变量名称契约）。所有加密数据存储在项目外部权限为 `0700` 的私有目录（`NEXV_HOME` 或系统本地应用数据目录）。
+- **后量子混合信封与加密敏捷性（`v2-pq-hybrid`）**：新环境默认使用 `X25519 + ML-KEM-768`（NIST FIPS 203）结合 `HKDF-SHA256` 封装 DEK 并绑定完整上下文摘要，同时完全向后兼容经典 `v1` 仓库。钥匙串仅存储 32 字节主种子（远低于 Windows 凭据管理器 2,560 字节上限），并在锁定内存中按需扩展并即时 `zeroize`。可通过 `nexv vault upgrade --pq` 原地升级现有 `v1` 仓库。
 - **强隔离内存（`LockedBuffer`）**：所有种子、密钥和明文值均分配在页对齐匿名映射中（Unix `mlock` / Windows `VirtualLock`），释放前使用 `zeroize` 擦除，并禁用核心转储（`RLIMIT_CORE = 0`、Linux `PR_SET_DUMPABLE = 0`、macOS Release 构建启用 `PT_DENY_ATTACH`）。
-- **AI 编程代理防火墙**：通过检查父进程树与环境标记自动识别 Claude Code、Codex CLI、Cursor、Windsurf、Antigravity 及 MCP Runner。受限会话仅允许 `nexv list`、`nexv audit`、`nexv device show` 以及经 `nexv agent allow -- <cmd>` 明确授权的 `nexv run` 命令。
+- **AI 编程代理防火墙**：通过检查父进程树与环境标记自动识别 Claude Code、Codex CLI、Cursor、Windsurf、Antigravity 及 MCP Runner。受限会话仅允许 `nexv list`、`nexv audit`、`nexv vault status`、`nexv device show` 以及经 `nexv agent allow -- <cmd>` 明确授权的 `nexv run` 命令。
 - **跨分块边界流式脱敏**：基于禁用字面量预过滤的 `aho-corasick` 稠密 DFA 与滑动保留窗口，将输出中的原始密钥、标准/URL 安全 Base64（含与不含填充）以及 URL 百分号编码变体（`>= 6` 字节）实时替换为 `<redacted:KEY_NAME>`，即使密钥跨越 1 字节读取边界也绝不泄露。
-- **防篡改本地审计链**：强制执行预写审计策略——任何解密或子进程启动前必须先将包含时间戳、进程树、操作类型与变量的 `BLAKE3` 哈希链和 `Ed25519` 签名记录写入 `audit-<fingerprint>.sqlite`。
-- **零知识同步与 OIDC 策略门控**：中继服务器（`nexv serve`）不接触任何 DEK 或明文；通过 `--oidc-issuer`、`--oidc-subject` 与 `--oidc-audience` 可将 CI 身份绑定到由 `aws-lc-rs` 验证的 JWKS 签名（`RS256`/`RS384`/`RS512`/`ES256`/`ES384`）。
+- **防篡改本地审计链 + 混合 PQ 检查点**：强制执行预写审计策略，写入 `BLAKE3` 哈希链和 `Ed25519` 签名事件到 `audit-<fingerprint>.sqlite`，并每 100 条事件自动或通过 `nexv audit checkpoint` 手动写入 `Ed25519 + ML-DSA-65`（NIST FIPS 204）双签名检查点。
+- **零知识同步与 OIDC 策略门控**：中继服务器（`nexv serve`）不接触任何 DEK 或明文，校验双签名提交与配对邀请，并将 CI 身份绑定到由 `aws-lc-rs` 验证的 JWKS 签名（`RS256`/`RS384`/`RS512`/`ES256`/`ES384`）。
 
-## 实测 Release 性能指标
+## 实测 Release 性能指标（Apple Silicon，`v1.1.0`）
 
-- **单静态二进制体积**：约 `6.5 MiB`（`6,810,272` 字节，macOS Release 构建）。
-- **流式脱敏吞吐量（32 MiB 数据流内含 20 个 32 字节密钥）**：`651.43–1,181.39 MB/s`（显著高于 `>= 500 MB/s` SLA）。
-- **本地 `nexv run` 平均启动开销（20 次均值）**：`4.28–4.70 ms`（优于 `< 10 ms` SLA）。
+- **流式脱敏吞吐量（32 MiB 数据流内含 20 个 32 字节密钥）**：`1,388.82 MB/s`（显著高于 `>= 500 MB/s` SLA）。
+- **本地 `nexv run` 平均启动开销（20 次均值）**：`5.40 ms`（优于 `< 10 ms` SLA）。
 
 ---
 
@@ -85,9 +85,14 @@ nexv run -- cargo test
 nexv agent guard --install
 nexv agent allow -- cargo test
 
-# 6. 验证本地防篡改审计链并导出日志
+# 6. 验证本地审计链、生成混合 PQ 检查点并导出日志
 nexv audit verify
+nexv audit checkpoint
 nexv audit log --format sarif
+
+# 7. 查看算法套件状态并将旧版 v1 仓库原地升级至 v2-pq-hybrid
+nexv vault status
+nexv vault upgrade --pq
 ```
 
 ## 常用 CLI 命令概览
@@ -102,9 +107,10 @@ nexv audit log --format sarif
 | `nexv run -- <CMD...>` | 无 Shell 启动子进程，注入锁定内存密钥并脱敏输出流 |
 | `nexv agent guard --install` | 自动写入 Claude Code、Codex、Cursor、Antigravity 拒绝规则与钩子 |
 | `nexv agent allow/deny -- <CMD>` | 添加或撤销已签名允许列表中的精确命令 `argv` 摘要 |
-| `nexv audit verify` / `log` | 校验完整审计链并支持 `text`、`jsonl`、`sarif` 格式过滤导出 |
+| `nexv audit verify` / `checkpoint` / `log` | 校验完整审计链与 ML-DSA-65 检查点，并支持导出 |
+| `nexv vault status` / `upgrade --pq` | 查看 `alg_suite` 状态并将 `v1` 仓库原地升级至 `v2-pq-hybrid`（支持 `--rotate-dek`） |
 | `nexv recovery generate/restore` | 生成或恢复 Argon2id 加密的离线恢复包 |
-| `nexv device show` / `pair` | 显示设备指纹或通过 10 分钟一次性配对码绑定多设备 |
+| `nexv device show` / `pair` | 显示混合设备指纹或通过 10 分钟一次性配对码绑定混合 PQ 设备 |
 | `nexv grant` / `revoke` / `members` | 团队角色管理（`admin`/`viewer`/`injector`）；撤销成员自动轮换 DEK |
 | `nexv sync [--accept-remote]` | 与中继交换并校验签名加密提交 |
 | `nexv machine issue <NAME>` | 签发带 TTL（`1..=86400` 秒）与可选 OIDC 策略的 CI 机器身份 |

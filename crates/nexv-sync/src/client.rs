@@ -119,7 +119,7 @@ impl<'a> Client<'a> {
         };
         invite.verify(&self.project, now()?)?;
         ensure!(
-            invite.code == code && invite.device.fingerprint() == fingerprint,
+            invite.code == code && invite.device.pairing_fingerprint()? == fingerprint,
             "pairing fingerprint mismatch"
         );
         Ok(invite.device)
@@ -183,7 +183,7 @@ impl<'a> Client<'a> {
             );
             remote.context("no remote state for this environment")?
         };
-        head.state.member(self.identity.public(), now()?)?;
+        head.state.member(&self.identity.public(), now()?)?;
         let mut cache = local
             .cloned()
             .unwrap_or_else(|| Cache::new(head.state.clone(), dir));

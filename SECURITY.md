@@ -15,17 +15,17 @@ We acknowledge reports within 48 hours and aim to ship coordinated fixes before 
 
 | Version | Supported |
 | --- | --- |
-| `0.1.x` / `1.0.x` | Yes |
+| `0.1.x` / `1.0.x` / `1.1.x` | Yes |
 
 ## Threat Model & Cryptographic Controls
 
 NEXV enforces fail-closed security boundaries across eight crates (`unsafe_code = "deny"`, `clippy::pedantic = "deny"`, and disallowed `String::from_utf8*` in workspace lints):
 
-1. **Device Custody**: 32-byte device seeds are generated from `OsRng` and stored in the native OS keyring (macOS Keychain, Windows Credential Manager, Linux Secret Service) or Argon2id-encrypted (`m=64 MiB, t=3, p=4`) headless key files.
-2. **Envelope Encryption**: Per-environment 256-bit DEKs are wrapped with HPKE (`X25519HkdfSha256` / `HkdfSha256` / `AesGcm256`) bound to project scope, epoch, member name, public device keys, role, expiration, and OIDC policy. Individual secrets use AES-256-GCM with 96-bit random nonces and strict item AAD.
+1. **Device Custody**: 32-byte device seeds are generated from `OsRng` and stored as compact 32-byte blobs in the native OS keyring (macOS Keychain, Windows Credential Manager—well under its 2,560-byte blob limit—and Linux Secret Service) or Argon2id-encrypted (`m=64 MiB, t=3, p=4`) headless key files. Classical `Ed25519`/`X25519` keys and post-quantum `ML-KEM-768` (`64`-byte `d || z` seed) / `ML-DSA-65` (`32`-byte `xi` seed) keys are deterministically expanded on demand inside `LockedBuffer`/`Zeroizing` memory and wiped immediately after use.
+2. **Crypto-Agile Hybrid Envelope Encryption (`v1` & `v2-pq-hybrid`)**: New environments default to `v2-pq-hybrid`, combining `X25519HkdfSha256` and NIST FIPS 203 `ML-KEM-768` via `HKDF-SHA256` bound to the full KEM ciphertext + public-key transcript digest, then wrapping each member's 256-bit DEK with AES-256-GCM bound to project scope, epoch, member name, public device keys, role, expiration, and OIDC policy. Legacy `v1` HPKE envelopes remain readable seamlessly and can be upgraded monotonically via `nexv vault upgrade --pq`. Individual secrets use AES-256-GCM with 96-bit random nonces and strict item AAD.
 3. **Memory Hardening**: Secret buffers reside in page-aligned `LockedBuffer` mappings (`mlock` / `VirtualLock`) wiped via `zeroize` before release. Core dumps are disabled via `RLIMIT_CORE = 0`, `PR_SET_DUMPABLE = 0` (Linux), and `PT_DENY_ATTACH` (macOS release builds).
 4. **AI-Agent Firewall**: `nexv-agent-guard` inspects parent process trees and environment markers to lock restricted agent sessions to approved commands only, and installs fail-closed pre/post hooks for Claude Code, Codex, Cursor, and Antigravity.
-5. **Audit Non-Repudiation**: `nexv-audit` commits BLAKE3 hash-chained, Ed25519-signed events to WAL SQLite with append-only triggers before secret decryption or child spawning occurs.
+5. **Audit Non-Repudiation**: `nexv-audit` commits BLAKE3 hash-chained, Ed25519-signed events to WAL SQLite with append-only triggers before secret decryption or child spawning occurs, and anchors periodic (every 100 events) or manual (`nexv audit checkpoint`) dual-signed `Ed25519 + ML-DSA-65` (NIST FIPS 204) checkpoints.
 
 ## Known Operational Caveats
 

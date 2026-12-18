@@ -19,6 +19,8 @@ fn context(snapshot: &Snapshot, salt: &[u8; 16]) -> Result<Vec<u8>> {
     Ok(serde_json::to_vec(&("nexv/v1/recovery", salt, snapshot))?)
 }
 
+const MAX_KIT: usize = 4_194_304;
+
 impl Kit {
     pub fn generate(
         snapshot: &Snapshot,
@@ -36,12 +38,12 @@ impl Kit {
             wrapped,
         };
         let bytes = serde_json::to_vec(&kit)?;
-        ensure!(bytes.len() <= 1_048_576, "oversized recovery kit");
+        ensure!(bytes.len() <= MAX_KIT, "oversized recovery kit");
         storage::write_atomic(path, &bytes, true)
     }
 
     pub fn read(path: &Path) -> Result<Self> {
-        let bytes = storage::read_limited(path, 1_048_576)?;
+        let bytes = storage::read_limited(path, u64::try_from(MAX_KIT)?)?;
         let kit: Self = serde_json::from_slice(&bytes)?;
         ensure!(kit.format == 1, "unsupported recovery kit");
         kit.snapshot.validate()?;
@@ -58,7 +60,7 @@ impl Kit {
             .wrapped
             .open(&key, &context(&self.snapshot, &self.salt)?)?;
         let owner = identity.public();
-        let config = Config::new(owner)?;
+        let config = Config::new(owner.clone())?;
         let mut restored =
             Snapshot::create(config.scope(&self.snapshot.scope.environment)?, owner)?;
         // Generate a new project, new DEK and fresh ACL. Never resurrect

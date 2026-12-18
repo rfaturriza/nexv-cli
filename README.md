@@ -8,13 +8,13 @@ Single-binary secret manager and AI-agent credential firewall written in Rust. N
 
 ```mermaid
 flowchart LR
-    Keyring["OS Keyring / Argon2id Headless"] -->|32B Seed| Identity["Ed25519 + X25519 Identity"]
-    Identity -->|HPKE Unwrap| DEK["256-bit Environment DEK"]
+    Keyring["OS Keyring / Argon2id Headless"] -->|32B Seed -> HKDF| Identity["Ed25519+X25519 & ML-DSA-65+ML-KEM-768"]
+    Identity -->|v2-pq-hybrid / v1 Unwrap| DEK["256-bit Environment DEK"]
     Vault["SQLite Vault (WAL, 0600)"] -->|AES-256-GCM + AAD| DEK
     DEK -->|LockedBuffer| Runner["nexv run Supervisor"]
-    Audit["BLAKE3 + Ed25519 Write-Ahead Log"] -->|Must Commit First| Runner
+    Audit["BLAKE3 + Ed25519 + ML-DSA-65 Checkpoints"] -->|Must Commit First| Runner
     Runner -->|Redacted stdout/stderr| Terminal["Developer / AI Agent"]
-    Identity -->|Signed Ciphertext Delta + OIDC JWT| Relay["nexv serve Zero-Knowledge Relay"]
+    Identity -->|Dual-Signed Delta + OIDC JWT| Relay["nexv serve Zero-Knowledge Relay"]
 ```
 
 ## Security Guarantees
@@ -23,15 +23,16 @@ flowchart LR
 - **Hardened secret memory**: Secrets and keys live in page-aligned `LockedBuffer` mappings (`mlock` on Unix, `VirtualLock` on Windows) wiped with `zeroize` before unmapping. Core dumps are disabled (`RLIMIT_CORE = 0`, `PR_SET_DUMPABLE = 0` on Linux, `PT_DENY_ATTACH` on macOS release builds).
 - **AI-agent firewall**: Parent process inspection and pre/post tool hooks block `nexv get`, `nexv recovery`, `nexv revoke`, `printenv`, `env`, shells, and `.env` reads when invoked by coding agents (Claude Code, Codex, Cursor, Windsurf, Antigravity, MCP runners). Only explicitly allowed commands (`nexv agent allow -- <cmd>`) execute under `nexv run`.
 - **Streaming DFA redaction**: Child `stdout` and `stderr` are scanned across chunk boundaries using a literal-prefilter-disabled DFA (`aho-corasick`) with sliding holdback window. Raw, Base64 (standard & URL-safe, padded & unpadded), and percent-encoded variants (`>= 6` bytes) are replaced with `<redacted:KEY_NAME>`.
-- **Tamper-evident local audit**: Every secret read, write, sync, and execution writes a BLAKE3 hash-chained, Ed25519-signed entry to `audit-<fingerprint>.sqlite` before any decryption or child spawn proceeds.
-- **Zero-knowledge cloud sync & OIDC Policy Gate**: `nexv serve` stores only signed commits, HPKE-wrapped DEKs, and AES-256-GCM ciphertexts. Optional OIDC policies bind `iss`, `sub`, and `aud` claims (verified via JWKS `RS256`/`RS384`/`RS512`/`ES256`/`ES384`) into each machine injector's wrapped DEK context.
+- **Post-quantum hybrid envelope & crypto-agility (`v2-pq-hybrid`)**: New environments default to hybrid `X25519 + ML-KEM-768` (NIST FIPS 203) DEK wrapping combined via `HKDF-SHA256` with full transcript AAD binding, while keeping full backward compatibility with classical `v1` (`X25519`) vaults. Upgrade legacy vaults in place without re-encrypting items using `nexv vault upgrade --pq`.
+- **Tamper-evident local audit + PQ checkpoints**: Every secret read, write, sync, and execution writes a BLAKE3 hash-chained, Ed25519-signed entry to `audit-<fingerprint>.sqlite` before any decryption or child spawn proceeds. Hybrid `Ed25519 + ML-DSA-65` (NIST FIPS 204) checkpoints are anchored automatically every 100 events or manually via `nexv audit checkpoint`.
+- **Zero-knowledge cloud sync & OIDC Policy Gate**: `nexv serve` stores only signed commits (`Ed25519 + ML-DSA-65` dual-signed on `v2` devices), hybrid-wrapped DEKs, and AES-256-GCM ciphertexts. Optional OIDC policies bind `iss`, `sub`, and `aud` claims (verified via JWKS `RS256`/`RS384`/`RS512`/`ES256`/`ES384`) into each machine injector's wrapped DEK context.
 
 ## Measured Release SLAs
 
-Measured in `--release` on Apple Silicon (macOS):
+Measured in `--release` on Apple Silicon (macOS, `v1.1.0`):
 
-- **Stream redaction throughput (20 distinct 32-byte secrets, 32 MiB stream)**: `651.43 MB/s` (workspace suite) / `825.92 MB/s` (isolated crate benchmark) against `>= 500 MB/s` SLA.
-- **Local `nexv run` execution overhead (20-run average)**: `4.28 ms` against `< 10 ms` SLA.
+- **Stream redaction throughput (20 distinct 32-byte secrets, 32 MiB stream)**: `1388.82 MB/s` against `>= 500 MB/s` SLA.
+- **Local `nexv run` execution overhead (20-run average)**: `5.40 ms` against `< 10 ms` SLA.
 
 ## Installation
 
@@ -79,9 +80,14 @@ nexv run -- cargo test
 nexv agent guard --install
 nexv agent allow -- cargo test
 
-# 6. Verify the local cryptographic audit journal
+# 6. Verify the local cryptographic audit journal & create a hybrid PQ checkpoint
 nexv audit verify
+nexv audit checkpoint
 nexv audit log --format jsonl
+
+# 7. Inspect envelope suite or upgrade an existing v1 vault in place to v2-pq-hybrid
+nexv vault status
+nexv vault upgrade --pq
 ```
 
 ## Team Sync, Pairing & CI/CD OIDC

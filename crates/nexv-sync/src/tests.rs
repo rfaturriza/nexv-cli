@@ -4,7 +4,7 @@ use crate::{
 };
 use anyhow::{Context, Result};
 use nexv_crypto::{Identity, generate_key};
-use nexv_vault::{Cache, Config, Role, Snapshot};
+use nexv_vault::{AlgSuite, Cache, Config, Head, Role, Snapshot};
 use std::{
     sync::{
         Arc,
@@ -66,10 +66,10 @@ fn pair_sync_rotate_and_reject_revoked_member() -> Result<()> {
         let initial = first.sync(Some(&local), dir, false)?;
         assert!(second.sync(None, dir, false).is_err());
         let invitation = second.pair()?;
-        let fingerprint = peer.public().fingerprint();
+        let fingerprint = peer.public().pairing_fingerprint()?;
         assert!(
             first
-                .redeem(&invitation.code, &other.public().fingerprint())
+                .redeem(&invitation.code, &other.public().pairing_fingerprint()?)
                 .is_err()
         );
         let public = first.redeem(&invitation.code, &fingerprint)?;
@@ -413,4 +413,105 @@ fn relay_pool_healthz_rate_limit_concurrency_and_caps() -> Result<()> {
     server.unblock();
     handle.join().unwrap()?;
     Ok(())
+}
+
+#[test]
+fn pq_dual_signatures_upgrade_sync_and_reject_downgrade_or_key_swap() -> Result<()> {
+    with_relay(|url| {
+        let owner = identity()?;
+        let attacker = identity()?;
+        let config_v1 = Config::new(owner.public_v1())?;
+        let project = Project::new(&config_v1, "prod")?;
+        let dir = std::path::Path::new(".");
+
+        // Simulate a v1 genesis head followed by an in-place v1 -> v2 PQ upgrade commit
+        // without changing epoch or re-encrypting item ciphertexts.
+        let mut snap_v1 = Snapshot::create_with_suite(
+            project.scope.clone(),
+            owner.public_v1(),
+            AlgSuite::V1X25519Aes256Gcm,
+        )?;
+        let dek = snap_v1.unlock(&owner, now()?)?;
+        snap_v1.put(&dek, "TOKEN", b"v1-to-v2-secret")?;
+        let legacy_head = Head {
+            revision: 1,
+            hash: "0".repeat(64),
+            state: snap_v1.clone(),
+        };
+        let snap_v2 = snap_v1.upgrade_pq(&owner, now()?, false)?;
+        let upgrade_commit = Commit::build(&project, Some(&legacy_head), &snap_v2, &owner)?;
+        let upgraded_head = upgrade_commit.apply(&project, Some(&legacy_head))?;
+        assert_eq!(upgraded_head.state.epoch, 1);
+        assert_eq!(upgraded_head.state.items, snap_v1.items);
+        assert_eq!(
+            upgraded_head
+                .state
+                .read(&upgraded_head.state.unlock(&owner, now()?)?, "TOKEN")?
+                .expose(),
+            b"v1-to-v2-secret"
+        );
+
+        let synced_head = {
+            let commit = Commit::build(&project, None, &snap_v1, &owner)?;
+            let mut val = serde_json::to_value(&commit)?;
+            val.as_object_mut().unwrap().remove("pq_signature");
+            val["author"] = serde_json::to_value(owner.public_v1())?;
+            let raw_commit: Commit = serde_json::from_value(val)?;
+            assert!(raw_commit.apply(&project, None).is_err());
+
+            let mut cache = Cache::new(
+                Snapshot::create(project.scope.clone(), owner.public())?,
+                dir,
+            );
+            let k2 = cache.state.unlock(&owner, now()?)?;
+            cache.state.put(&k2, "SYNC_V2", b"pq-protected")?;
+            Client::new(url, project.clone(), &owner)?.sync(Some(&cache), dir, false)?
+        };
+        assert_eq!(
+            synced_head.state.alg_suite,
+            AlgSuite::V2X25519MlKem768Aes256Gcm
+        );
+
+        // Downgrading V2 -> V1 in Delta must fail Commit::apply().
+        let p2 = project;
+        let mut downgraded = synced_head.state.clone();
+        downgraded.alg_suite = AlgSuite::V1X25519Aes256Gcm;
+        let k_owner = synced_head.state.unlock(&owner, now()?)?;
+        let v1_member_wrap = downgraded.members.get_mut("owner").unwrap();
+        v1_member_wrap.device = owner.public_v1();
+        v1_member_wrap.wrapped =
+            owner
+                .public_v1()
+                .wrap_with_suite(AlgSuite::V1X25519Aes256Gcm, &k_owner, b"ctx")?;
+        if let Ok(downgrade_commit) =
+            Commit::build(&p2, synced_head.base.as_ref(), &downgraded, &owner)
+        {
+            assert!(
+                downgrade_commit
+                    .apply(&p2, synced_head.base.as_ref())
+                    .is_err()
+            );
+        }
+
+        // Stripping ML-DSA-65 signature from V2 commit or invitation fails verification.
+        let mut state_next = synced_head.state.clone();
+        state_next.put(&k_owner, "SECOND", b"another-secret")?;
+        let v2_commit = Commit::build(&p2, synced_head.base.as_ref(), &state_next, &owner)?;
+        let mut cval = serde_json::to_value(&v2_commit)?;
+        cval.as_object_mut().unwrap().remove("pq_signature");
+        let missing_pq_commit: Commit = serde_json::from_value(cval)?;
+        assert!(
+            missing_pq_commit
+                .apply(&p2, synced_head.base.as_ref())
+                .is_err()
+        );
+
+        // MITM substituting ML-KEM-768 key in Invitation breaks verification and pairing_fingerprint.
+        let mut inv = Invitation::issue(&p2, &owner, now()?)?;
+        let fp_good = inv.device.pairing_fingerprint()?;
+        inv.device.pq_wrapping = attacker.public().pq_wrapping;
+        assert_ne!(inv.device.pairing_fingerprint()?, fp_good);
+        assert!(inv.verify(&p2, now()?).is_err());
+        Ok(())
+    })
 }

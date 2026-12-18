@@ -91,7 +91,7 @@ pub fn passphrase(prompt: &str, stdin: bool, creating: bool) -> Result<LockedBuf
     Ok(value)
 }
 
-fn native(public: PublicDevice) -> Result<keyring::Entry> {
+fn native(public: &PublicDevice) -> Result<keyring::Entry> {
     keyring::Entry::new("dev.nexv.cli.v1", &public.fingerprint())
         .map_err(|_| anyhow!("cannot open OS keyring"))
 }
@@ -148,7 +148,7 @@ fn open_headless(dir: &Path, password: &LockedBuffer) -> Result<Identity> {
         .protected
         .context("this device requires the OS keyring")?;
     let seed = unlock_protected(&protected, password)?;
-    verified(&seed, record.public)
+    verified(&seed, &record.public)
 }
 
 fn create(dir: &Path, options: Options) -> Result<Identity> {
@@ -163,7 +163,7 @@ fn create(dir: &Path, options: Options) -> Result<Identity> {
     let seed = generate_key()?;
     let id = Identity::from_seed(&seed)?;
     let public = id.public();
-    store_native(&native(public)?, &seed)?;
+    store_native(&native(&public)?, &seed)?;
     let record = DeviceFile {
         public,
         protected: None,
@@ -177,7 +177,7 @@ fn create(dir: &Path, options: Options) -> Result<Identity> {
 }
 
 fn read_file(dir: &Path) -> Result<DeviceFile> {
-    let bytes = storage::read_limited(&dir.join("device.json"), 16384)
+    let bytes = storage::read_limited(&dir.join("device.json"), 32768)
         .context("no device, run nexv init or nexv device pair")?;
     Ok(serde_json::from_slice(&bytes)?)
 }
@@ -197,9 +197,9 @@ pub fn open(dir: &Path, options: Options, create_if_missing: bool) -> Result<Ide
     let seed = if let Some(protected) = record.protected {
         #[cfg(target_os = "linux")]
         if !options.passphrase_stdin
-            && let Some(seed) = session::load(dir, record.public)?
+            && let Some(seed) = session::load(dir, &record.public)?
         {
-            return verified(&seed, record.public);
+            return verified(&seed, &record.public);
         }
         let pass = passphrase("Device passphrase: ", options.passphrase_stdin, false)?;
         unlock_protected(&protected, &pass)?
@@ -208,14 +208,18 @@ pub fn open(dir: &Path, options: Options, create_if_missing: bool) -> Result<Ide
             !options.headless && !options.passphrase_stdin,
             "this device requires the OS keyring"
         );
-        read_native(&native(record.public)?)?
+        read_native(&native(&record.public)?)?
     };
-    verified(&seed, record.public)
+    verified(&seed, &record.public)
 }
 
-fn verified(seed: &LockedBuffer, public: PublicDevice) -> Result<Identity> {
+fn verified(seed: &LockedBuffer, public: &PublicDevice) -> Result<Identity> {
+    public.validate()?;
     let identity = Identity::from_seed(seed)?;
-    ensure!(identity.public() == public, "device identity mismatch");
+    ensure!(
+        public.matches_identity(&identity.public()),
+        "device identity mismatch"
+    );
     Ok(identity)
 }
 
@@ -283,6 +287,33 @@ mod tests {
         storage::private_dir(&orphan)?;
         std::fs::write(orphan.join("vault.sqlite"), b"stub")?;
         assert!(open(&orphan, Options::default(), true).is_err());
+
+        // Legacy v1 device.json (without pq_wrapping/pq_signing) opens into full hybrid Identity
+        let mut legacy_record = read_file(&dir)?;
+        legacy_record.public = created.public_v1();
+        let legacy_json = serde_json::to_vec(&legacy_record)?;
+        assert!(
+            !std::str::from_utf8(&legacy_json)?.contains("pq_wrapping")
+                && !std::str::from_utf8(&legacy_json)?.contains("pq_signing")
+        );
+        storage::write_atomic(&dir.join("device.json"), &legacy_json, false)?;
+        let upgraded = open_headless(&dir, &pass)?;
+        assert_eq!(upgraded.public(), created.public());
+        assert_eq!(
+            upgraded.public().fingerprint(),
+            created.public_v1().fingerprint()
+        );
+        assert!(upgraded.public().has_pq());
+
+        // Partial/corrupted PQ keys in device.json are rejected fail-closed
+        let mut partial = legacy_record;
+        partial.public.pq_wrapping = created.public().pq_wrapping;
+        storage::write_atomic(
+            &dir.join("device.json"),
+            &serde_json::to_vec(&partial)?,
+            false,
+        )?;
+        assert!(open_headless(&dir, &pass).is_err());
         Ok(())
     }
 }

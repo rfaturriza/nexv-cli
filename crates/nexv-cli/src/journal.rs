@@ -9,9 +9,14 @@ fn timestamp(s: &str) -> Result<OffsetDateTime> {
 }
 
 pub fn show(journal: &mut Audit, action: AuditAction) -> Result<()> {
-    let records = journal.verify()?;
+    let (records, checkpoints) = journal.verify_with_checkpoints()?;
     match action {
-        AuditAction::Verify => println!("Verified {} signed events", records.len()),
+        AuditAction::Verify => println!(
+            "Verified {} signed events ({} hybrid PQ checkpoints)",
+            records.len(),
+            checkpoints.len()
+        ),
+        AuditAction::Checkpoint => anyhow::bail!("checkpoint handled directly by CLI"),
         AuditAction::Log {
             project,
             environment,
