@@ -1,5 +1,5 @@
 PackageIdentifier: rfaturriza.nexv
-PackageVersion: 1.1.0
+PackageVersion: 1.2.0
 InstallerType: zip
 NestedInstallerType: portable
 NestedInstallerFiles:
@@ -7,10 +7,10 @@ NestedInstallerFiles:
     PortableCommandAlias: nexv
 Installers:
   - Architecture: x64
-    InstallerUrl: https://github.com/rfaturriza/nexv-cli/releases/download/v1.1.0/nexv-v1.1.0-x86_64-pc-windows-msvc.zip
-    InstallerSha256: 9B6A262D3CBE0802992DDB8A237AC78C9B282643B21D5A0273480894E7D20DD2
+    InstallerUrl: https://github.com/rfaturriza/nexv-cli/releases/download/v1.2.0/nexv-v1.2.0-x86_64-pc-windows-msvc.zip
+    InstallerSha256: 8015D9C0E2B5ACC4C9CFA4EE456084979732A361D96852CBD3E23D234D8C391A
   - Architecture: arm64
-    InstallerUrl: https://github.com/rfaturriza/nexv-cli/releases/download/v1.1.0/nexv-v1.1.0-aarch64-pc-windows-msvc.zip
-    InstallerSha256: 61C240D09C38F9C9F78C9063FD70EE80A57DE2B643B8669363628715F4005C51
+    InstallerUrl: https://github.com/rfaturriza/nexv-cli/releases/download/v1.2.0/nexv-v1.2.0-aarch64-pc-windows-msvc.zip
+    InstallerSha256: 3FE92F46EEB3DECE08DA9B06A21234CC1DD138CFD49350A5CCF10A34626857F0
 ManifestType: installer
 ManifestVersion: 1.6.0
