@@ -10,6 +10,7 @@ import type {
 	PublicDevice,
 	Scope,
 	Sealed,
+	Snapshot,
 	SyncRequest,
 	WrappedKey,
 } from "./types.ts";
@@ -136,6 +137,21 @@ export function encodeInvitation(invite: Invitation): string {
 	return `{${parts.join(",")}}`;
 }
 
+export function encodeSnapshot(state: Snapshot): string {
+	const parts: string[] = [];
+	if (state.alg_suite !== "v1") {
+		parts.push(`"alg_suite":${JSON.stringify(state.alg_suite)}`);
+	}
+	parts.push(`"scope":${encodeScope(state.scope)}`);
+	parts.push(`"epoch":${state.epoch}`);
+	parts.push(`"counter":${state.counter}`);
+	parts.push(`"members":${encodeSortedRecord(state.members, encodeMember)}`);
+	parts.push(`"items":${encodeSortedRecord(state.items, encodeItem)}`);
+	const uniqAllowed = [...new Set(state.allowed)].sort(cmpUtf8);
+	parts.push(`"allowed":${JSON.stringify(uniqAllowed)}`);
+	return `{${parts.join(",")}}`;
+}
+
 export function encodeCommit(commit: Commit): string {
 	const parts = [
 		`"revision":${commit.revision}`,
@@ -147,6 +163,9 @@ export function encodeCommit(commit: Commit): string {
 	if (commit.pq_signature !== undefined) {
 		parts.push(`"pq_signature":${JSON.stringify(commit.pq_signature)}`);
 	}
+	if (commit.checkpoint === true) {
+		parts.push(`"checkpoint":true`);
+	}
 	return `{${parts.join(",")}}`;
 }
 
@@ -156,6 +175,8 @@ export function encodeRequest(req: SyncRequest): string {
 			return `{"type":"pull","after":${req.after}}`;
 		case "push":
 			return `{"type":"push","commit":${encodeCommit(req.commit)}}`;
+		case "compact":
+			return `{"type":"compact","commit":${encodeCommit(req.commit)}}`;
 		case "pair":
 			return `{"type":"pair","invite":${encodeInvitation(req.invite)}}`;
 		case "redeem":
@@ -164,7 +185,8 @@ export function encodeRequest(req: SyncRequest): string {
 }
 
 export function commitMessageBytes(project: Project, commit: Commit): Uint8Array {
-	const json = `["nexv/v1/commit",${encodeProject(project)},${commit.revision},${JSON.stringify(commit.previous)},${encodePublicDevice(commit.author)},${encodeDelta(commit.delta)}]`;
+	const domain = commit.checkpoint === true ? "nexv/v2/checkpoint" : "nexv/v1/commit";
+	const json = `[${JSON.stringify(domain)},${encodeProject(project)},${commit.revision},${JSON.stringify(commit.previous)},${encodePublicDevice(commit.author)},${encodeDelta(commit.delta)}]`;
 	return utf8Bytes(json);
 }
 

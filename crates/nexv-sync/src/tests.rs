@@ -515,3 +515,83 @@ fn pq_dual_signatures_upgrade_sync_and_reject_downgrade_or_key_swap() -> Result<
         Ok(())
     })
 }
+
+#[test]
+fn compact_squashes_history_and_enforces_owner_and_state_invariants() -> Result<()> {
+    with_relay(|url| {
+        let owner = identity()?;
+        let co_admin = identity()?;
+        let fresh_peer = identity()?;
+        let config = Config::new(owner.public())?;
+        let project = Project::new(&config, "dev")?;
+        let dir = std::path::Path::new(".");
+
+        let owner_client = Client::new(url, project.clone(), &owner)?;
+        let coadmin_client = Client::new(url, project.clone(), &co_admin)?;
+        let fresh_client = Client::new(url, project.clone(), &fresh_peer)?;
+
+        // Push rev 1
+        let mut cache = Cache::new(
+            Snapshot::create(project.scope.clone(), owner.public())?,
+            dir,
+        );
+        let key = cache.state.unlock(&owner, now()?)?;
+        cache.state.put(&key, "FIRST", b"alpha-secret-val")?;
+        let mut synced = owner_client.sync(Some(&cache), dir, false)?;
+
+        // Grant co_admin at rev 2, pull on co_admin (so co_admin sits at rev 2 behind later compaction)
+        let inv1 = coadmin_client.pair()?;
+        let coadmin_pub =
+            owner_client.redeem(&inv1.code, &co_admin.public().pairing_fingerprint()?)?;
+        synced
+            .state
+            .grant(&key, "coadmin", coadmin_pub, Role::Admin, None)?;
+        synced = owner_client.sync(Some(&synced), dir, false)?;
+        let coadmin_rev2 = coadmin_client.sync(None, dir, false)?;
+        assert_eq!(coadmin_rev2.base.as_ref().context("rev 2")?.revision, 2);
+
+        // Push rev 3
+        synced.state.put(&key, "SECOND", b"beta-secret-val")?;
+        synced = owner_client.sync(Some(&synced), dir, false)?;
+        assert_eq!(synced.base.as_ref().context("rev 3")?.revision, 3);
+
+        // Co-admin (not project owner) cannot compact
+        assert!(coadmin_client.compact(&synced, dir).is_err());
+
+        // Owner compacts at rev 4
+        let mut compacted = owner_client.compact(&synced, dir)?;
+        assert_eq!(compacted.base.as_ref().context("rev 4")?.revision, 4);
+        assert_eq!(compacted.base.as_ref().context("rev 4")?.hash.len(), 64);
+
+        // Stale peer at rev 2 fast-forwards across compacted checkpoint to rev 4
+        let coadmin_rev4 = coadmin_client.sync(Some(&coadmin_rev2), dir, false)?;
+        assert_eq!(coadmin_rev4.base.as_ref().context("rev 4")?.revision, 4);
+        let coadmin_key = coadmin_rev4.state.unlock(&co_admin, now()?)?;
+        assert_eq!(
+            coadmin_rev4.state.read(&coadmin_key, "SECOND")?.expose(),
+            b"beta-secret-val"
+        );
+
+        // Grant fresh_peer at rev 5, fresh pull from after: 0 verifies checkpoint rev 4 + push rev 5
+        let inv2 = fresh_client.pair()?;
+        let fresh_pub =
+            owner_client.redeem(&inv2.code, &fresh_peer.public().pairing_fingerprint()?)?;
+        compacted
+            .state
+            .grant(&key, "fresh", fresh_pub, Role::Viewer, None)?;
+        let after_grant = owner_client.sync(Some(&compacted), dir, false)?;
+        assert_eq!(after_grant.base.as_ref().context("rev 5")?.revision, 5);
+
+        let pulled_fresh = fresh_client.sync(None, dir, false)?;
+        let fresh_key = pulled_fresh.state.unlock(&fresh_peer, now()?)?;
+        assert_eq!(
+            pulled_fresh.state.read(&fresh_key, "FIRST")?.expose(),
+            b"alpha-secret-val"
+        );
+
+        // Probe health returns ok status over HTTP
+        let health = crate::probe_health(url)?;
+        assert_eq!(health.status, "ok");
+        Ok(())
+    })
+}

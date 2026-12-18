@@ -63,17 +63,21 @@ nexv vault upgrade --pq          # Bestehenden v1-Vault ohne Neucodierung auf v2
 
 | Bereich | Wichtige Befehle |
 | --- | --- |
-| Initialisierung, PQ & Geräte | `nexv init`, `nexv device show`, `nexv device pair`, `nexv vault status`, `nexv vault upgrade --pq [--rotate-dek]`, `nexv recovery generate/restore` |
+| Initialisierung, PQ & Geräte | `nexv init`, `nexv doctor`, `nexv device show`, `nexv device pair`, `nexv vault status`, `nexv vault upgrade --pq [--rotate-dek]`, `nexv vault compact`, `nexv recovery generate/restore` |
 | Secrets | `nexv set`, `nexv get`, `nexv list`, `nexv rm`, `nexv import --shred` |
 | Ausführung & Agenten | `nexv run -- <cmd>`, `nexv agent guard --install`, `nexv agent allow/deny` |
-| Audit & Team | `nexv audit verify/checkpoint/log`, `nexv sync`, `nexv grant`, `nexv revoke`, `nexv members`, `nexv machine issue` |
+| Audit & Team | `nexv audit verify/checkpoint/log`, `nexv relay <status\|set\|clear>`, `nexv sync`, `nexv grant`, `nexv revoke`, `nexv members`, `nexv machine issue` |
 | Relay & Linux | `nexv serve --data <dir>`, `nexv unlock --ttl <sek>` / `nexv lock` |
+
+## Kostenloses Cloud-Relay & Self-Hosting (`v1.2.0`)
+
+Der lokale Offline-Modus bleibt Standard. Optional synchronisiert `nexv relay set --free` (bzw. `--url https://relay.rfaturriza.my.id`) über das gehostete Zero-Knowledge-Relay auf Cloudflare Workers + Durable Objects (SQLite) samt Edge-WAF (`120 Req/Min/IP`, `4 MiB` Paketlimit, `250` Commits/Env — per `nexv vault compact` auf 1 Checkpoint komprimierbar, `5 MiB`/Env, `64` Einladungen/Env, `100k Req/Tag`). Self-Hosting via [`cloud/cf-relay/`](../../cloud/cf-relay/README.md) (`npx cf deploy`) oder `nexv serve`.
 
 ## Hinweise & Weiterführende Dokumentation (Englisch)
 
 - Werte unter `6` Bytes werden zur Vermeidung von Fehlalarmen nicht maskiert (`stderr`-Warnung bei `set`/`import`).
 - Copy-on-Write-Dateisysteme (APFS/ZFS/Btrfs) und SSDs können alte Blöcke trotz `--shred` in Snapshots behalten.
-- Vollständige Referenzen: [`CLI-REFERENCE.md`](../CLI-REFERENCE.md) · [`DEPLOYMENT-AND-CICD.md`](../DEPLOYMENT-AND-CICD.md) · [`SECURITY-WHITEPAPER.md`](../SECURITY-WHITEPAPER.md) · [`SECURITY.md`](../../SECURITY.md)
+- Vollständige Referenzen: [`CLI-REFERENCE.md`](../CLI-REFERENCE.md) · [`DEPLOYMENT-AND-CICD.md`](../DEPLOYMENT-AND-CICD.md) · [`PRO-TIER-ARCHITECTURE.md`](../PRO-TIER-ARCHITECTURE.md) · [`SECURITY-WHITEPAPER.md`](../SECURITY-WHITEPAPER.md) · [`SECURITY.md`](../../SECURITY.md)
 
 ## Lizenz
 

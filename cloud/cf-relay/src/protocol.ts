@@ -1,6 +1,13 @@
-import { encodeWrappedKey } from "./canonical.ts";
+import {
+	commitMessageBytes,
+	encodeSnapshot,
+	encodeWrappedKey,
+	inviteMessageBytes,
+	packetMessageBytes,
+} from "./canonical.ts";
 import {
 	blake3Hex,
+	computeProjectId,
 	decodeCanonicalBase64,
 	exactSameDevice,
 	hasPq,
@@ -11,7 +18,6 @@ import {
 	verifyEd25519,
 	verifyInviteSignatures,
 } from "./crypto.ts";
-import { commitMessageBytes, inviteMessageBytes, packetMessageBytes } from "./canonical.ts";
 import {
 	ProtocolError,
 	type Commit,
@@ -328,6 +334,9 @@ export function applyDelta(delta: Delta, scope: Scope, before: Snapshot | null):
 }
 
 export function applyCommit(project: Project, before: Head | null, commit: Commit): Head {
+	if (commit.checkpoint === true) {
+		throw new ProtocolError(409, "request rejected", "checkpoint commit requires compact request");
+	}
 	validatePublicDevice(commit.author);
 	if (before !== null) {
 		if (
@@ -366,6 +375,52 @@ export function applyCommit(project: Project, before: Head | null, commit: Commi
 		commit.pq_signature,
 		state.alg_suite,
 	);
+	const hash = blake3Hex(message);
+	return {
+		revision: commit.revision,
+		hash,
+		state,
+	};
+}
+
+export function applyCompact(project: Project, before: Head | null, commit: Commit): Head {
+	validateProject(project, computeProjectId);
+	validatePublicDevice(commit.author);
+	if (before === null) {
+		throw new ProtocolError(409, "request rejected", "cannot compact empty environment");
+	}
+	if (commit.checkpoint !== true) {
+		throw new ProtocolError(409, "request rejected", "compact requires checkpoint commit");
+	}
+	if (
+		before.state.scope.project_id !== project.scope.project_id ||
+		before.state.scope.environment !== project.scope.environment ||
+		commit.revision !== before.revision + 1 ||
+		commit.previous !== before.hash
+	) {
+		throw new ProtocolError(409, "request rejected", "conflicting revision");
+	}
+	if (!matchesIdentity(project.owner, commit.author)) {
+		throw new ProtocolError(401, "unauthorized", "only project owner can compact history");
+	}
+	const authorMember = Object.values(before.state.members).find((m) =>
+		matchesIdentity(m.device, commit.author),
+	);
+	if (!authorMember || authorMember.role !== "admin" || authorMember.expires !== null) {
+		throw new ProtocolError(401, "unauthorized", "commit requires active owner admin");
+	}
+	const message = commitMessageBytes(project, commit);
+	const state = applyDelta(commit.delta, project.scope, null);
+	verifyCommitSignatures(
+		commit.author,
+		message,
+		commit.signature,
+		commit.pq_signature,
+		state.alg_suite,
+	);
+	if (encodeSnapshot(state) !== encodeSnapshot(before.state)) {
+		throw new ProtocolError(409, "request rejected", "compaction cannot modify environment state");
+	}
 	const hash = blake3Hex(message);
 	return {
 		revision: commit.revision,

@@ -7,7 +7,7 @@ mod relay;
 #[cfg(test)]
 mod tests;
 use anyhow::Result;
-pub use client::Client;
+pub use client::{Client, RelayHealth, RelayQuotas, probe_health};
 pub use protocol::{Invitation, Packet, Project};
 pub use relay::{Relay, RelayConfig};
 use std::time::{SystemTime, UNIX_EPOCH};

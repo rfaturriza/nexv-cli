@@ -1,13 +1,14 @@
 use crate::{
     Session,
-    options::{Action, Agent, Device, Recovery, VaultAction},
+    options::{Action, Agent, Device, Recovery, RelayAction, VaultAction},
     recovery::Kit,
 };
 use anyhow::{Context, Result, bail, ensure};
 use nexv_crypto::LockedBuffer;
 use nexv_sync::now;
 use nexv_vault::{
-    AlgSuite, Cache, Config, ImportFile, MAX_VALUE, Role, Snapshot, command_digest, validate_name,
+    AlgSuite, Cache, Config, FREE_RELAY_URL, ImportFile, MAX_VALUE, Role, Snapshot, command_digest,
+    validate_name, validate_sync_url,
 };
 use std::{
     io::{self, Write},
@@ -28,15 +29,32 @@ fn warn_short_secret(name: &str, value: &[u8]) {
 }
 
 impl Session {
+    fn pre_vault_action(&mut self, action: Action) -> Result<Option<Action>> {
+        match action {
+            Action::Init => {
+                self.init()?;
+                Ok(None)
+            }
+            Action::Doctor => {
+                self.doctor()?;
+                Ok(None)
+            }
+            Action::Relay(relay_cmd) => {
+                self.relay_cmd(relay_cmd)?;
+                Ok(None)
+            }
+            Action::Recovery(Recovery::Restore { file, stdin }) => {
+                self.restore(&file, stdin)?;
+                Ok(None)
+            }
+            other => Ok(Some(other)),
+        }
+    }
+
     pub fn project(mut self, action: Action, guard: nexv_vault::storage::LockGuard) -> Result<i32> {
-        if matches!(action, Action::Init) {
-            self.init()?;
+        let Some(action) = self.pre_vault_action(action)? else {
             return Ok(0);
-        }
-        if let Action::Recovery(Recovery::Restore { file, stdin }) = &action {
-            self.restore(file, *stdin)?;
-            return Ok(0);
-        }
+        };
         let config = Config::read(&self.root).context("open nexv.toml from the project root")?;
         let scope = config.scope(&self.env)?;
         if matches!(action, Action::Device(Device::Pair { code: None, .. })) {
@@ -319,6 +337,9 @@ impl Session {
             Action::Vault(VaultAction::Upgrade { pq, rotate_dek }) => {
                 return self.upgrade_vault(cfg, cache, pq, rotate_dek);
             }
+            Action::Vault(VaultAction::Compact) => {
+                return self.compact_vault(cfg, cache);
+            }
             team @ (Action::Grant { .. }
             | Action::Device(Device::Pair { .. })
             | Action::Revoke { .. }
@@ -351,7 +372,7 @@ impl Session {
         }
         *state = upgraded;
         self.save(cfg, cache, false)?;
-        if self.url.is_some() {
+        if self.effective_url(cfg).is_some() {
             self.sync(cfg, Some(cache), false)
                 .context("upgrade saved locally. Retry nexv sync to publish")?;
         }
@@ -368,6 +389,214 @@ impl Session {
             }
         );
         Ok(())
+    }
+
+    fn compact_vault(&mut self, cfg: &Config, cache: &mut Cache) -> Result<()> {
+        ensure!(
+            cfg.owner.matches_identity(&self.identity.public()),
+            "compacting remote history requires the project owner device"
+        );
+        self.record(&cache.state.scope, "vault compact", vec![], None)?;
+        let mut next = self.client(cfg)?.compact(cache, &self.root)?;
+        self.save(cfg, &mut next, false)?;
+        *cache = next;
+        let rev = cache.base.as_ref().map_or(0, |h| h.revision);
+        println!(
+            "Compacted {} at revision {} (pruned prior relay history to 1 checkpoint commit)",
+            cache.state.scope.environment, rev
+        );
+        Ok(())
+    }
+
+    fn relay_cmd(&mut self, action: RelayAction) -> Result<()> {
+        let cfg_opt = if self.root.join("nexv.toml").try_exists()? {
+            Some(Config::read(&self.root)?)
+        } else {
+            None
+        };
+        match action {
+            RelayAction::Status => {
+                let saved = cfg_opt.as_ref().and_then(|c| c.sync_url.as_deref());
+                let override_url = self.url.as_deref();
+                let effective = override_url.or(saved);
+                println!(
+                    "Saved in nexv.toml: {}",
+                    saved.unwrap_or("none (offline default)")
+                );
+                println!(
+                    "Override (--url / NEXV_SYNC_URL): {}",
+                    override_url.unwrap_or("none")
+                );
+                if let Some(url) = effective {
+                    match nexv_sync::probe_health(url) {
+                        Ok(h) => print_relay_health(url, &h, None),
+                        Err(err) => println!("Relay ({url}): unreachable ({err})"),
+                    }
+                } else {
+                    println!("Relay mode: local offline default");
+                }
+            }
+            RelayAction::Set { url, free } => {
+                let mut cfg = cfg_opt.context("open nexv.toml from the project root")?;
+                let scope = cfg.scope(&self.env)?;
+                if let Some(cache) = self.repo.load(&scope, &self.identity)? {
+                    let (_, member) = cache.state.member(&self.identity.public(), now()?)?;
+                    ensure!(member.role == Role::Admin, "administrator role required");
+                } else {
+                    ensure!(
+                        cfg.owner.matches_identity(&self.identity.public()),
+                        "administrator or project owner required"
+                    );
+                }
+                let target = if free {
+                    FREE_RELAY_URL.to_owned()
+                } else {
+                    url.context("provide a relay URL or pass --free")?
+                };
+                validate_sync_url(&target)?;
+                self.record(&scope, "relay set", vec![], None)?;
+                cfg.sync_url = Some(target.clone());
+                cfg.save(&self.root, false)?;
+                println!("Saved sync_url = {target} in nexv.toml (project_id unchanged)");
+            }
+            RelayAction::Clear => {
+                let mut cfg = cfg_opt.context("open nexv.toml from the project root")?;
+                let scope = cfg.scope(&self.env)?;
+                if let Some(cache) = self.repo.load(&scope, &self.identity)? {
+                    let (_, member) = cache.state.member(&self.identity.public(), now()?)?;
+                    ensure!(member.role == Role::Admin, "administrator role required");
+                } else {
+                    ensure!(
+                        cfg.owner.matches_identity(&self.identity.public()),
+                        "administrator or project owner required"
+                    );
+                }
+                self.record(&scope, "relay clear", vec![], None)?;
+                cfg.sync_url = None;
+                cfg.save(&self.root, false)?;
+                println!("Cleared sync_url from nexv.toml (local offline mode active)");
+            }
+        }
+        Ok(())
+    }
+
+    pub(crate) fn doctor(&mut self) -> Result<()> {
+        let mode = if self.machine {
+            "ci machine"
+        } else if self.caller.restricted {
+            "restricted ai_agent"
+        } else {
+            "human"
+        };
+        println!("NEXV Doctor (v{}, {mode})", env!("CARGO_PKG_VERSION"));
+        println!("  Data directory: {}", self.data.display());
+        let pub_dev = self.identity.public();
+        println!(
+            "  Device identity: {} (PQ keys: {})",
+            pub_dev.pairing_fingerprint()?,
+            pub_dev.has_pq()
+        );
+        let (records, checkpoints) = self.audit.verify_with_checkpoints()?;
+        println!(
+            "  Audit journal: OK ({} events, {} hybrid PQ checkpoints)",
+            records.len(),
+            checkpoints.len()
+        );
+
+        let hooks = [
+            ".claude/settings.json",
+            ".codex/hooks.json",
+            ".cursor/hooks.json",
+            ".agents/hooks.json",
+        ];
+        let installed_hooks: Vec<&str> = hooks
+            .into_iter()
+            .filter(|rel| self.root.join(rel).is_file())
+            .collect();
+        println!(
+            "  Agent guard hooks: {}/4 ({})",
+            installed_hooks.len(),
+            if installed_hooks.is_empty() {
+                "none — run 'nexv agent guard --install'".into()
+            } else {
+                installed_hooks.join(", ")
+            }
+        );
+
+        if self.root.join("nexv.toml").try_exists()? {
+            let cfg = Config::read(&self.root)?;
+            let scope = cfg.scope(&self.env)?;
+            let effective = self.effective_url(&cfg).map(str::to_owned);
+            let cache_opt = self.repo.load(&scope, &self.identity)?;
+            let synced_rev = cache_opt
+                .as_ref()
+                .and_then(|c| c.base.as_ref().map(|b| b.revision));
+            if let Some(cache) = &cache_opt {
+                println!(
+                    "  Vault ({}): suite={}, epoch={}, items={}, members={}, synced_rev={}",
+                    self.env,
+                    cache.state.alg_suite,
+                    cache.state.epoch,
+                    cache.state.items.len(),
+                    cache.state.members.len(),
+                    synced_rev.map_or_else(|| "none".into(), |r| r.to_string())
+                );
+                if cache.state.alg_suite == AlgSuite::V1X25519Aes256Gcm {
+                    println!("  Warning: legacy v1 vault — run 'nexv vault upgrade --pq'");
+                }
+            } else {
+                println!(
+                    "  Vault ({}): not loaded locally (run 'nexv init' or 'nexv sync')",
+                    self.env
+                );
+            }
+            if let Some(url) = effective {
+                match nexv_sync::probe_health(&url) {
+                    Ok(health) => print_relay_health(&url, &health, synced_rev),
+                    Err(err) => println!("  Relay ({url}): unreachable ({err})"),
+                }
+            } else {
+                println!("  Relay: local offline mode (run 'nexv relay set --free' to opt in)");
+            }
+        } else if let Some(url) = self.url.as_deref() {
+            println!("  Project: no nexv.toml in {}", self.root.display());
+            match nexv_sync::probe_health(url) {
+                Ok(health) => print_relay_health(url, &health, None),
+                Err(err) => println!("  Relay ({url}): unreachable ({err})"),
+            }
+        } else {
+            println!("  Project: no nexv.toml in {}", self.root.display());
+        }
+        Ok(())
+    }
+}
+
+fn print_relay_health(url: &str, h: &nexv_sync::RelayHealth, synced_rev: Option<u64>) {
+    println!(
+        "  Relay ({url}): {} (service={}, version={}, tier={}, protocol={})",
+        h.status,
+        h.service.as_deref().unwrap_or("nexv"),
+        h.version.as_deref().unwrap_or("unknown"),
+        h.tier.as_deref().unwrap_or("unknown"),
+        h.protocol.as_deref().unwrap_or("unknown"),
+    );
+    if let Some(q) = &h.quotas
+        && let (Some(max_commits), Some(max_bytes), Some(max_pkt)) = (
+            q.max_commits_per_scope,
+            q.max_storage_bytes_per_scope,
+            q.max_packet_bytes,
+        )
+    {
+        println!(
+            "  Relay quotas: max_packet={max_pkt}B, max_commits/scope={max_commits}, max_storage/scope={max_bytes}B"
+        );
+        if let Some(rev) = synced_rev
+            && rev.saturating_mul(5) >= max_commits.saturating_mul(4)
+        {
+            println!(
+                "  Warning: revision {rev} is >=80% of max_commits ({max_commits}); consider 'nexv vault compact'"
+            );
+        }
     }
 }
 

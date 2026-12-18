@@ -35,6 +35,10 @@ export default defineConfig({
 			MAX_STORAGE_BYTES_PER_SCOPE: bindings.text("5242880"),
 			MAX_INVITATIONS_PER_SCOPE: bindings.text("64"),
 			MAX_SEEN_NONCES_PER_SCOPE: bindings.text("10000"),
+			ENTITLEMENTS_DB: bindings.d1({
+				id: "6858d2d6-7156-4a6a-a097-3dee3076fb34",
+				name: "nexv-relay-entitlements",
+			}),
 		},
 		exports: {
 			RelayScope: exports.durableObject({ storage: "sqlite" }),

@@ -63,17 +63,21 @@ nexv vault upgrade --pq          # Migre un coffre v1 vers v2-pq-hybrid sur plac
 
 | Catégorie | Commandes clés |
 | --- | --- |
-| Initialisation, PQ & Appareils | `nexv init`, `nexv device show`, `nexv device pair`, `nexv vault status`, `nexv vault upgrade --pq [--rotate-dek]`, `nexv recovery generate/restore` |
+| Initialisation, PQ & Appareils | `nexv init`, `nexv doctor`, `nexv device show`, `nexv device pair`, `nexv vault status`, `nexv vault upgrade --pq [--rotate-dek]`, `nexv vault compact`, `nexv recovery generate/restore` |
 | Secrets | `nexv set`, `nexv get`, `nexv list`, `nexv rm`, `nexv import --shred` |
 | Exécution & Agents | `nexv run -- <cmd>`, `nexv agent guard --install`, `nexv agent allow/deny` |
-| Audit & Équipe | `nexv audit verify/checkpoint/log`, `nexv sync`, `nexv grant`, `nexv revoke`, `nexv members`, `nexv machine issue` |
+| Audit & Équipe | `nexv audit verify/checkpoint/log`, `nexv relay <status\|set\|clear>`, `nexv sync`, `nexv grant`, `nexv revoke`, `nexv members`, `nexv machine issue` |
 | Relais & Linux Headless | `nexv serve --data <dir>`, `nexv unlock --ttl <sec>` / `nexv lock` |
+
+## Relais Cloud Gratuit & Auto-hébergement (`v1.2.0`)
+
+Le fonctionnement local hors ligne reste activé par défaut. Pour synchroniser plusieurs appareils sans serveur dédié, optez pour le relais zero-knowledge gratuit sur Cloudflare Workers + Durable Objects (SQLite) avec WAF en périphérie (`nexv relay set --free` ou `--url https://relay.rfaturriza.my.id`) : `120 req/min/IP`, paquets `<= 4 MiB`, `250` commits/env (compactables en 1 checkpoint via `nexv vault compact`), `5 MiB`/env, `64` invitations/env et `100k req/jour`. Auto-hébergement disponible via [`cloud/cf-relay/`](../../cloud/cf-relay/README.md) (`npx cf deploy`) ou `nexv serve`.
 
 ## Précautions & Références Complètes (en anglais)
 
 - Les valeurs de moins de `6` octets ne sont pas masquées (avertissement sur `stderr` lors du `set`/`import`).
 - Les instantanés Copy-on-Write (APFS/ZFS/Btrfs) et les SSD peuvent conserver d'anciens blocs après `--shred`.
-- Documentation complète : [`CLI-REFERENCE.md`](../CLI-REFERENCE.md) · [`DEPLOYMENT-AND-CICD.md`](../DEPLOYMENT-AND-CICD.md) · [`SECURITY-WHITEPAPER.md`](../SECURITY-WHITEPAPER.md) · [`SECURITY.md`](../../SECURITY.md)
+- Documentation complète : [`CLI-REFERENCE.md`](../CLI-REFERENCE.md) · [`DEPLOYMENT-AND-CICD.md`](../DEPLOYMENT-AND-CICD.md) · [`PRO-TIER-ARCHITECTURE.md`](../PRO-TIER-ARCHITECTURE.md) · [`SECURITY-WHITEPAPER.md`](../SECURITY-WHITEPAPER.md) · [`SECURITY.md`](../../SECURITY.md)
 
 ## Licence
 

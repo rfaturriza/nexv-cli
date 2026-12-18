@@ -29,6 +29,11 @@ pub struct Cli {
 pub enum Action {
     /// Create project metadata and an encrypted environment
     Init,
+    /// Check keyring, audit chain, hooks, vault PQ readiness, and relay health
+    Doctor,
+    /// Inspect or configure the opt-in sync relay URL in nexv.toml
+    #[command(subcommand)]
+    Relay(RelayAction),
     /// Set a secret with a hidden prompt or one line of input
     Set {
         name: String,
@@ -215,6 +220,23 @@ pub enum Recovery {
 }
 
 #[derive(Subcommand)]
+pub enum RelayAction {
+    /// Show configured sync URL and probe relay /healthz
+    Status,
+    /// Save an opt-in sync relay URL into nexv.toml
+    Set {
+        /// HTTPS relay origin (or numeric loopback HTTP address)
+        #[arg(required_unless_present = "free", conflicts_with = "free")]
+        url: Option<String>,
+        /// Use the hosted Free-Tier relay (<https://relay.rfaturriza.my.id>)
+        #[arg(long, conflicts_with = "url")]
+        free: bool,
+    },
+    /// Clear `sync_url` from nexv.toml and return to local offline mode
+    Clear,
+}
+
+#[derive(Subcommand)]
 pub enum VaultAction {
     /// Display the active algorithm suite, epoch, and member PQ readiness
     Status,
@@ -227,6 +249,8 @@ pub enum VaultAction {
         #[arg(long)]
         rotate_dek: bool,
     },
+    /// Squash remote relay commit history into 1 owner-signed checkpoint commit
+    Compact,
 }
 
 #[derive(Subcommand)]

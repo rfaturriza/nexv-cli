@@ -11,12 +11,13 @@ use clap::Parser;
 use nexv_agent_guard::Caller;
 use nexv_audit::{Audit, Event};
 use nexv_crypto::Identity;
-use nexv_vault::{Repository, Scope, storage};
-use options::{Action, Agent, AuditAction, Cli, Device, Recovery, VaultAction};
+use nexv_vault::{Config, Repository, Scope, storage};
+use options::{Action, Agent, AuditAction, Cli, Device, Recovery, RelayAction, VaultAction};
 use std::{io, path::Path};
 
 struct Session {
     root: std::path::PathBuf,
+    data: std::path::PathBuf,
     env: String,
     url: Option<String>,
     identity: Identity,
@@ -63,6 +64,8 @@ fn execute(cli: Cli, root: &Path, dir: &Path, caller: Caller) -> Result<i32> {
                 action,
                 Action::List
                     | Action::Run { .. }
+                    | Action::Doctor
+                    | Action::Relay(RelayAction::Status)
                     | Action::Vault(VaultAction::Status)
                     | Action::Audit(AuditAction::Verify | AuditAction::Log { .. })
                     | Action::Device(Device::Show)
@@ -89,6 +92,8 @@ fn execute(cli: Cli, root: &Path, dir: &Path, caller: Caller) -> Result<i32> {
             || matches!(
                 action,
                 Action::Run { .. }
+                    | Action::Doctor
+                    | Action::Relay(RelayAction::Status)
                     | Action::Sync {
                         accept_remote: false
                     }
@@ -105,6 +110,9 @@ fn execute(cli: Cli, root: &Path, dir: &Path, caller: Caller) -> Result<i32> {
     );
     let guard = storage::exclusive_lock(&dir.join("operation.lock"))?;
     let first = !dir.join("device.json").try_exists()?;
+    if matches!(action, Action::Doctor) && first && bootstrap.is_none() {
+        return pre_init_doctor(cli.url.as_deref(), root, dir, &caller);
+    }
     let identity = if let Some(id) = bootstrap {
         id
     } else {
@@ -138,6 +146,7 @@ fn execute(cli: Cli, root: &Path, dir: &Path, caller: Caller) -> Result<i32> {
     }
     let session = Session {
         root: root.to_owned(),
+        data: dir.to_owned(),
         env: cli.env,
         url: cli.url.or_else(|| std::env::var("NEXV_SYNC_URL").ok()),
         caller,
@@ -147,6 +156,40 @@ fn execute(cli: Cli, root: &Path, dir: &Path, caller: Caller) -> Result<i32> {
         repo: Repository::open(dir)?,
     };
     session.project(action, guard)
+}
+
+fn pre_init_doctor(cli_url: Option<&str>, root: &Path, dir: &Path, caller: &Caller) -> Result<i32> {
+    let mode = if caller.restricted {
+        "restricted ai_agent"
+    } else {
+        "human"
+    };
+    println!("NEXV Doctor (v{}, {mode})", env!("CARGO_PKG_VERSION"));
+    println!("  Data directory: {}", dir.display());
+    println!("  Device identity: not initialized (run 'nexv init')");
+    let cfg_opt = if root.join("nexv.toml").try_exists()? {
+        Some(Config::read(root)?)
+    } else {
+        None
+    };
+    let effective = cli_url
+        .map(str::to_owned)
+        .or_else(|| std::env::var("NEXV_SYNC_URL").ok())
+        .or_else(|| cfg_opt.as_ref().and_then(|c| c.sync_url.clone()));
+    if let Some(url) = effective {
+        match nexv_sync::probe_health(&url) {
+            Ok(h) => println!(
+                "  Relay ({url}): {} (version={}, tier={})",
+                h.status,
+                h.version.as_deref().unwrap_or("unknown"),
+                h.tier.as_deref().unwrap_or("unknown"),
+            ),
+            Err(err) => println!("  Relay ({url}): unreachable ({err})"),
+        }
+    } else {
+        println!("  Relay: local offline default");
+    }
+    Ok(0)
 }
 
 fn run() -> Result<i32> {

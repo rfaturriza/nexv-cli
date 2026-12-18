@@ -13,11 +13,11 @@ Global flags apply before or after subcommands:
 | Flag | Default | Description |
 | --- | --- | --- |
 | `--env <ENV>` | `dev` | Target environment (`1..=64` ASCII alphanumeric, `_`, `-`). |
-| `--url <URL>` | `NEXV_SYNC_URL` | Relay HTTPS origin (e.g., hosted Free-Tier `https://relay.rfaturriza.my.id` or self-hosted / numeric loopback `http://127.0.0.1:<port>` / `http://[::1]:<port>`). |
+| `--url <URL>` | `NEXV_SYNC_URL` / `nexv.toml` | Relay HTTPS origin (e.g., hosted Free-Tier `https://relay.rfaturriza.my.id` or self-hosted / numeric loopback `http://127.0.0.1:<port>`). Overrides `sync_url` in `nexv.toml`. |
 | `--headless` | `false` | Create/open a passphrase-encrypted `device.json` instead of the OS keyring. |
 | `--passphrase-stdin` | `false` | Read the headless device passphrase from the first line of `stdin`. |
 | `-h`, `--help` | — | Print help information. |
-| `-V`, `--version` | — | Print version (`nexv 1.1.0`). |
+| `-V`, `--version` | — | Print version (`nexv 1.2.0`). |
 
 ---
 
@@ -27,6 +27,9 @@ Global flags apply before or after subcommands:
 
 #### `nexv init`
 Initializes a device identity (OS keyring or `--headless`) if none exists, creates `nexv.toml` (or registers a new `--env` on an existing project owned by the active device), and initializes the encrypted local environment in `vault.sqlite`.
+
+#### `nexv doctor`
+Verifies data directory permissions, active device identity & PQ readiness, the full tamper-evident audit journal + hybrid PQ checkpoints, installed AI-agent hooks, active `--env` vault suite/epoch/member status, and configured relay `/healthz` + scope quota headroom (warning automatically when `revision >= 80%` of `max_commits_per_scope`). Works cleanly both before and after `nexv init`, and is allowed in read-only AI-agent & CI sessions.
 
 #### `nexv device show`
 Prints the 64-character hex BLAKE3 device fingerprint derived from the device's hybrid identity (`Ed25519 + X25519 + ML-KEM-768 + ML-DSA-65` via `pairing_fingerprint()`, while preserving canonical classical `v1` lookup keys internally). Allowed in restricted AI-agent sessions.
@@ -39,6 +42,9 @@ Monotonically upgrades a legacy `v1` environment vault in place to `v2-pq-hybrid
 - Automatically promotes the invoking admin device's own `v1` member record to its deterministically derived PQ public keys.
 - **Fails closed** if any other team member or machine identity lacks ML-KEM-768 public keys, listing blocking member names cleanly.
 - Re-wraps the existing environment DEK without re-encrypting item ciphertexts (or rotates to a new 256-bit DEK and increments `epoch` when `--rotate-dek` is passed), and idempotently migrates local SQLite schema.
+
+#### `nexv vault compact`
+Synchronizes with the configured relay and replaces all prior commits `1..N` in the remote environment scope with a single owner-signed `nexv/v2/checkpoint` commit (`revision = N + 1`, dual-signed `Ed25519 + ML-DSA-65`). Requires the project owner device and an active `Admin` role, verifies exact snapshot state equality (`epoch`, `counter`, `alg_suite`, `members`, `items`, `allowed` remain unchanged), and frees commit quota headroom on Free Tier relays.
 
 #### `nexv device pair [<CODE> --fingerprint <FP> [--name <NAME>]]`
 - Without `<CODE>`: generates and publishes a 10-minute single-use pairing code to the configured relay and prints the code plus local device fingerprint.
@@ -116,6 +122,12 @@ Verifies the full chain first, then filters and exports events:
 
 > Synchronization is strictly opt-in (local offline storage stays the default). When `--url` / `NEXV_SYNC_URL` is set to the hosted Free-Tier Cloudflare Workers + Durable Objects relay (`https://relay.rfaturriza.my.id`), limits are `120 req/min/IP`, `4 MiB` max packet, `250` commits/env, `5 MiB` storage/env, `64` active invitations/env, and `100k req/day` platform allowance. Self-hosting remains supported via [`cloud/cf-relay/`](../cloud/cf-relay/README.md) or `nexv serve`.
 
+#### `nexv relay <status|set|clear>`
+Manages the optional opt-in `sync_url` field in `nexv.toml` (`project_id` stays unchanged):
+- `nexv relay status`: prints saved `nexv.toml` `sync_url`, CLI/env overrides (`--url` / `NEXV_SYNC_URL`), and probes `<origin>/healthz` for version, tier, protocol, and quotas. Allowed in restricted AI-agent sessions.
+- `nexv relay set --free` / `nexv relay set <URL>`: validates HTTPS origin (or loopback HTTP), logs an audit event, and saves `sync_url` atomically in `nexv.toml` (requires Admin or project owner).
+- `nexv relay clear`: removes `sync_url` from `nexv.toml` and restores local offline default mode.
+
 #### `nexv sync [--accept-remote]`
 Pulls signed commits from `--url` / `NEXV_SYNC_URL`, verifies Ed25519 + ML-DSA-65 author signatures (for `v2` devices), commit hash chain, monotonic `alg_suite`, and DEK rotation rules locally, and pushes local dirty commits when no conflict exists (`<= 4 MiB` packet limit). Use `--accept-remote` to discard unpushed local edits after inspecting remote conflicts.
 
@@ -173,5 +185,5 @@ In addition to all `NEXV_*` variables, `nexv run` strips `ACTIONS_ID_TOKEN_REQUE
 ## Exit Codes & Disk Layout
 
 - **Exit codes**: `0` on success, `1` on CLI/security/crypto failure, or the exact child exit code (`128 + signal` when terminated by a Unix signal) from `nexv run`.
-- **Project directory**: `nexv.toml` (project ID, nonce, owner public keys, required variable names per environment), optional `.claude/settings.json`, `.codex/hooks.json`, `.cursor/hooks.json`, `.agents/hooks.json`.
+- **Project directory**: `nexv.toml` (project ID, nonce, owner public keys, optional `sync_url`, required variable names per environment), optional `.claude/settings.json`, `.codex/hooks.json`, `.cursor/hooks.json`, `.agents/hooks.json`.
 - **Private directory (`NEXV_HOME`)**: `device.json`, `vault.sqlite`, `audit-<fingerprint>.sqlite`, `operation.lock`, `device.lock`, and Linux `session.json`.

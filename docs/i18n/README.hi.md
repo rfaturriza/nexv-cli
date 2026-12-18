@@ -63,17 +63,21 @@ nexv vault upgrade --pq          # मौजूदा v1 वॉल्ट को 
 
 | श्रेणी | मुख्य कमांड |
 | --- | --- |
-| इनिशियलाइज़ेशन, PQ व डिवाइस | `nexv init`, `nexv device show`, `nexv device pair`, `nexv vault status`, `nexv vault upgrade --pq [--rotate-dek]`, `nexv recovery generate/restore` |
+| इनिशियलाइज़ेशन, PQ व डिवाइस | `nexv init`, `nexv doctor`, `nexv device show`, `nexv device pair`, `nexv vault status`, `nexv vault upgrade --pq [--rotate-dek]`, `nexv vault compact`, `nexv recovery generate/restore` |
 | सीक्रेट्स | `nexv set`, `nexv get`, `nexv list`, `nexv rm`, `nexv import --shred` |
 | निष्पादन व एजेंट | `nexv run -- <cmd>`, `nexv agent guard --install`, `nexv agent allow/deny` |
-| ऑडिट व टीम सिंक | `nexv audit verify/checkpoint/log`, `nexv sync`, `nexv grant`, `nexv revoke`, `nexv members`, `nexv machine issue` |
+| ऑडिट व टीम सिंक | `nexv audit verify/checkpoint/log`, `nexv relay <status\|set\|clear>`, `nexv sync`, `nexv grant`, `nexv revoke`, `nexv members`, `nexv machine issue` |
 | रिले व Linux | `nexv serve --data <dir>`, `nexv unlock --ttl <sec>` / `nexv lock` |
+
+## निःशुल्क क्लाउड रिले व सेल्फ़-होस्टिंग (`v1.2.0`)
+
+लोकल ऑफ़लाइन मोड डिफ़ॉल्ट बना रहता है। बिना अलग सर्वर चलाए मल्टी-डिवाइस सिंक के लिए `nexv relay set --free` (या `--url https://relay.rfaturriza.my.id`) से Cloudflare Workers + Durable Objects (SQLite) और एज WAF पर चलने वाले फ़्री ज़ीरो-नॉलेज रिले से जुड़ें (`120 req/min/IP`, अधिकतम `4 MiB` पैकेट, `250` कमिट/पर्यावरण जिन्हें `nexv vault compact` से 1 चेकपॉइंट में संकुचित किया जा सकता है, `5 MiB`/पर्यावरण, `64` आमंत्रण/पर्यावरण, `100k req/दिन`)। सेल्फ़-होस्टिंग के लिए [`cloud/cf-relay/`](../../cloud/cf-relay/README.md) (`npx cf deploy`) या `nexv serve` उपलब्ध हैं।
 
 ## महत्वपूर्ण नोट्स व विस्तृत अंग्रेज़ी दस्तावेज़
 
 - गलत पहचान से बचने के लिए `6` बाइट से छोटे मान मास्क नहीं होते (`set`/`import` पर `stderr` चेतावनी दिखती है)।
 - APFS/ZFS/Btrfs स्नैपशॉट व SSD वेयर-लेवलिंग में `--shred` से पहले के ब्लॉक बचे रह सकते हैं।
-- पूर्ण संदर्भ: [`CLI-REFERENCE.md`](../CLI-REFERENCE.md) · [`DEPLOYMENT-AND-CICD.md`](../DEPLOYMENT-AND-CICD.md) · [`SECURITY-WHITEPAPER.md`](../SECURITY-WHITEPAPER.md) · [`SECURITY.md`](../../SECURITY.md)
+- पूर्ण संदर्भ: [`CLI-REFERENCE.md`](../CLI-REFERENCE.md) · [`DEPLOYMENT-AND-CICD.md`](../DEPLOYMENT-AND-CICD.md) · [`PRO-TIER-ARCHITECTURE.md`](../PRO-TIER-ARCHITECTURE.md) · [`SECURITY-WHITEPAPER.md`](../SECURITY-WHITEPAPER.md) · [`SECURITY.md`](../../SECURITY.md)
 
 ## लाइसेंस
 

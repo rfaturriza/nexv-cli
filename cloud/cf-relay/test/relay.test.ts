@@ -3,7 +3,7 @@ import { hkdf } from "@noble/hashes/hkdf.js";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { ml_dsa65 } from "@noble/post-quantum/ml-dsa.js";
 import { ml_kem768 } from "@noble/post-quantum/ml-kem.js";
-import { exports } from "cloudflare:workers";
+import { env, exports } from "cloudflare:workers";
 import { describe, expect, it } from "vite-plus/test";
 import nistKat from "../../../crates/nexv-crypto/tests/fixtures/nist_fips_203_204_kat.json" with { type: "json" };
 import {
@@ -27,7 +27,9 @@ import {
 	validatePublicDevice,
 	verifyMlDsa65,
 } from "../src/crypto.ts";
+import { resolveScopeQuotas } from "../src/entitlements.ts";
 import { verifyJwt, type JwkRecord, type JwksProvider } from "../src/oidc.ts";
+import { handleStripeWebhook } from "../src/stripe.ts";
 import {
 	type Commit,
 	type Delta,
@@ -93,6 +95,7 @@ function signCommit(
 	revision: number,
 	previous: string,
 	delta: Delta,
+	checkpoint = false,
 ): Commit {
 	const commit: Commit = {
 		revision,
@@ -101,6 +104,9 @@ function signCommit(
 		delta,
 		signature: "",
 	};
+	if (checkpoint) {
+		commit.checkpoint = true;
+	}
 	const msg = commitMessageBytes(project, commit);
 	commit.signature = toHex(ed25519.sign(msg, author.edPriv));
 	if (author.public.pq_signing !== undefined) {
@@ -109,6 +115,20 @@ function signCommit(
 		);
 	}
 	return commit;
+}
+
+async function signStripeHeader(secret: string, body: string, timestamp: number): Promise<string> {
+	const key = await crypto.subtle.importKey(
+		"raw",
+		utf8Bytes(secret),
+		{ name: "HMAC", hash: "SHA-256" },
+		false,
+		["sign"],
+	);
+	const mac = new Uint8Array(
+		await crypto.subtle.sign("HMAC", key, utf8Bytes(`${timestamp}.${body}`)),
+	);
+	return `t=${timestamp},v1=${toHex(mac)}`;
 }
 
 function signInvite(project: Project, dev: LocalDevice, code: string, expires: number): Invitation {
@@ -753,5 +773,406 @@ describe("Cloudflare Worker + Durable Object Relay Protocol", () => {
 
 		const noneAlg = `${b64u(utf8Bytes(JSON.stringify({ alg: "none", kid: "test-ec-1" })))}.${b64u(utf8Bytes(JSON.stringify({ iss: policy.issuer, sub: policy.subject, aud: policy.audience, exp: nowSec + 300 })))}.sig`;
 		await expect(verifyJwt(noneAlg, policy, provider, nowSec)).rejects.toThrow();
+	});
+
+	it("compacts multi-commit history into 1 owner-signed checkpoint commit and serves fresh pulls", async () => {
+		const owner = makeDevice(81, true);
+		const coAdmin = makeDevice(82, true);
+		const nonceHex = "11223344556677889900aabbccddeeff";
+		const project: Project = {
+			scope: {
+				project_id: computeProjectId(owner.public, nonceHex),
+				environment: "compact-test",
+			},
+			owner: owner.public,
+			nonce: nonceHex,
+		};
+		const nowSec = Math.floor(Date.now() / 1000);
+		let prev = "";
+		let ctr = 1;
+
+		const members: Record<string, Member> = {
+			owner: {
+				device: owner.public,
+				role: "admin",
+				expires: null,
+				wrapped: makeDummyWrapped("v2-pq-hybrid", 81),
+			},
+			coadmin: {
+				device: coAdmin.public,
+				role: "admin",
+				expires: null,
+				wrapped: makeDummyWrapped("v2-pq-hybrid", 82),
+			},
+		};
+		const itemsRecord: Record<
+			string,
+			{ version: number; sealed: { nonce: number[]; ciphertext: string; tag: number[] } }
+		> = {};
+
+		for (let rev = 1; rev <= 4; rev++) {
+			const itemKey = `COMPACT_KEY_${rev}`;
+			const itemVal = {
+				version: rev,
+				sealed: {
+					nonce: Array.from({ length: 12 }, (_, idx) => (rev + idx) & 0xff),
+					ciphertext: encodeStandardBase64(utf8Bytes(`secret-${rev}`)),
+					tag: Array.from({ length: 16 }, () => rev),
+				},
+			};
+			itemsRecord[itemKey] = itemVal;
+			const c = signCommit(project, owner, rev, prev, {
+				alg_suite: rev === 1 ? "v2-pq-hybrid" : undefined,
+				epoch: 1,
+				counter: rev,
+				members: rev === 1 ? members : null,
+				allowed: rev === 1 ? [] : null,
+				items: { [itemKey]: itemVal },
+			});
+			const pushRes = await sendSync(
+				buildSignedPacket(project, owner, { type: "push", commit: c }, nowSec, ctr++),
+				"203.0.113.220",
+			);
+			expect(pushRes.status).toBe(200);
+			prev = ((await pushRes.json()) as { hash: string }).hash;
+		}
+
+		// Co-admin (not project owner) cannot compact history
+		const nonOwnerCompact = signCommit(
+			project,
+			coAdmin,
+			5,
+			prev,
+			{
+				alg_suite: "v2-pq-hybrid",
+				epoch: 1,
+				counter: 4,
+				members,
+				allowed: [],
+				items: itemsRecord,
+			},
+			true,
+		);
+		const badOwnerRes = await sendSync(
+			buildSignedPacket(
+				project,
+				coAdmin,
+				{ type: "compact", commit: nonOwnerCompact },
+				nowSec,
+				ctr++,
+			),
+			"203.0.113.220",
+		);
+		expect(badOwnerRes.status).toBe(401);
+
+		// Mutating items during compaction is rejected
+		const mutatedCompact = signCommit(
+			project,
+			owner,
+			5,
+			prev,
+			{
+				alg_suite: "v2-pq-hybrid",
+				epoch: 1,
+				counter: 4,
+				members,
+				allowed: [],
+				items: { COMPACT_KEY_1: itemsRecord.COMPACT_KEY_1 },
+			},
+			true,
+		);
+		const badMutRes = await sendSync(
+			buildSignedPacket(project, owner, { type: "compact", commit: mutatedCompact }, nowSec, ctr++),
+			"203.0.113.220",
+		);
+		expect(badMutRes.status).toBe(409);
+
+		// Checkpoint commit submitted as normal push is rejected
+		const validCompact = signCommit(
+			project,
+			owner,
+			5,
+			prev,
+			{
+				alg_suite: "v2-pq-hybrid",
+				epoch: 1,
+				counter: 4,
+				members,
+				allowed: [],
+				items: itemsRecord,
+			},
+			true,
+		);
+		const pushChkRes = await sendSync(
+			buildSignedPacket(project, owner, { type: "push", commit: validCompact }, nowSec, ctr++),
+			"203.0.113.220",
+		);
+		expect(pushChkRes.status).toBe(409);
+
+		// Valid owner compaction succeeds at rev 5 and replaces rev 1..4 with 1 checkpoint commit
+		const okCompactRes = await sendSync(
+			buildSignedPacket(project, owner, { type: "compact", commit: validCompact }, nowSec, ctr++),
+			"203.0.113.220",
+		);
+		expect(okCompactRes.status).toBe(200);
+		const compactHash = ((await okCompactRes.json()) as { hash: string }).hash;
+
+		// Fresh pull from after: 0 receives only the 1 compacted checkpoint commit (rev 5)
+		const pullZero = await sendSync(
+			buildSignedPacket(project, coAdmin, { type: "pull", after: 0 }, nowSec, ctr++),
+			"203.0.113.220",
+		);
+		expect(pullZero.status).toBe(200);
+		const histZero = (await pullZero.json()) as { commits: Commit[]; more: boolean };
+		expect(histZero.more).toBe(false);
+		expect(histZero.commits).toHaveLength(1);
+		expect(histZero.commits[0].revision).toBe(5);
+		expect(histZero.commits[0].checkpoint).toBe(true);
+
+		// Subsequent incremental push (rev 6) continues cleanly after compaction
+		const c6 = signCommit(project, owner, 6, compactHash, {
+			epoch: 1,
+			counter: 5,
+			members: null,
+			allowed: null,
+			items: {
+				AFTER_COMPACT: {
+					version: 5,
+					sealed: {
+						nonce: Array.from({ length: 12 }, () => 99),
+						ciphertext: encodeStandardBase64(utf8Bytes("post-compact")),
+						tag: Array.from({ length: 16 }, () => 77),
+					},
+				},
+			},
+		});
+		const postRes = await sendSync(
+			buildSignedPacket(project, owner, { type: "push", commit: c6 }, nowSec, ctr++),
+			"203.0.113.220",
+		);
+		expect(postRes.status).toBe(200);
+	});
+
+	it("verifies Stripe webhooks, enforces D1 Pro entitlement upgrade (>250 commits), and handles cancellation", async () => {
+		const healthRes = await exports.default.fetch("https://relay.rfaturriza.my.id/healthz", {
+			headers: { "cf-connecting-ip": "203.0.113.230" },
+		});
+		expect(healthRes.status).toBe(200);
+		const healthJson = (await healthRes.json()) as {
+			version: string;
+			billing_webhooks_configured: boolean;
+			tiers: { pro: { max_commits_per_scope: number } };
+		};
+		expect(healthJson.version).toBe("1.2.0");
+		expect(healthJson.billing_webhooks_configured).toBe(false);
+		expect(healthJson.tiers.pro.max_commits_per_scope).toBe(5000);
+
+		// Without STRIPE_WEBHOOK_SECRET, live endpoint fails closed cleanly with 503
+		const unconfigured = await exports.default.fetch(
+			"https://relay.rfaturriza.my.id/v1/webhooks/stripe",
+			{
+				method: "POST",
+				headers: { "cf-connecting-ip": "203.0.113.230" },
+				body: "{}",
+			},
+		);
+		expect(unconfigured.status).toBe(503);
+
+		const owner = makeDevice(91, true);
+		const nonceHex = "cafebabecafebabecafebabecafebabe";
+		const projectId = computeProjectId(owner.public, nonceHex);
+		const project: Project = {
+			scope: { project_id: projectId, environment: "pro-test" },
+			owner: owner.public,
+			nonce: nonceHex,
+		};
+		const nowSec = Math.floor(Date.now() / 1000);
+		const secret = "whsec_unit_test_secret_123456";
+		const testEnv: Env = { ...env, STRIPE_WEBHOOK_SECRET: secret };
+
+		// 1. Tampered signature -> 400
+		const badPayload = JSON.stringify({
+			id: "evt_bad_1",
+			type: "customer.subscription.created",
+			data: { object: {} },
+		});
+		const badSigRes = await handleStripeWebhook(
+			new Request("https://relay.rfaturriza.my.id/v1/webhooks/stripe", {
+				method: "POST",
+				headers: { "stripe-signature": `t=${nowSec},v1=${"0".repeat(64)}` },
+			}),
+			testEnv,
+			utf8Bytes(badPayload),
+			nowSec,
+		);
+		expect(badSigRes.status).toBe(400);
+
+		// 2. Push 250 commits on Free Tier, hit 409 on #251
+		let prev = "";
+		for (let rev = 1; rev <= 250; rev++) {
+			const c = signCommit(project, owner, rev, prev, {
+				alg_suite: rev === 1 ? "v2-pq-hybrid" : undefined,
+				epoch: 1,
+				counter: rev,
+				members:
+					rev === 1
+						? {
+								owner: {
+									device: owner.public,
+									role: "admin",
+									expires: null,
+									wrapped: makeDummyWrapped("v2-pq-hybrid", 91),
+								},
+							}
+						: null,
+				allowed: rev === 1 ? [] : null,
+				items: {
+					SINGLE: {
+						version: rev,
+						sealed: {
+							nonce: Array.from({ length: 12 }, (_, idx) => (rev + idx) & 0xff),
+							ciphertext: encodeStandardBase64(utf8Bytes(`p${rev}`)),
+							tag: Array.from({ length: 16 }, () => rev & 0xff),
+						},
+					},
+				},
+			});
+			const ip = `203.0.114.${Math.floor(rev / 100) + 1}`;
+			const r = await sendSync(
+				buildSignedPacket(project, owner, { type: "push", commit: c }, nowSec, rev & 0xff),
+				ip,
+			);
+			expect(r.status).toBe(200);
+			prev = ((await r.json()) as { hash: string }).hash;
+		}
+
+		const blocked251 = signCommit(project, owner, 251, prev, {
+			epoch: 1,
+			counter: 251,
+			members: null,
+			allowed: null,
+			items: {
+				SINGLE: {
+					version: 251,
+					sealed: {
+						nonce: Array.from({ length: 12 }, () => 251),
+						ciphertext: encodeStandardBase64(utf8Bytes("p251")),
+						tag: Array.from({ length: 16 }, () => 251),
+					},
+				},
+			},
+		});
+		const blockedRes = await sendSync(
+			buildSignedPacket(project, owner, { type: "push", commit: blocked251 }, nowSec, 251),
+			"203.0.114.9",
+		);
+		expect(blockedRes.status).toBe(409);
+
+		// 3. Valid Stripe subscription.created upgrades scope to Pro (5000 commits)
+		const subCreateBody = JSON.stringify({
+			id: "evt_sub_create_1",
+			type: "customer.subscription.created",
+			data: {
+				object: {
+					id: "sub_nexv_pro_1",
+					customer: "cus_nexv_1",
+					status: "active",
+					current_period_end: nowSec + 2_592_000,
+					metadata: {
+						nexv_project_id: projectId,
+						nexv_tier: "pro",
+					},
+				},
+			},
+		});
+		const createSig = await signStripeHeader(secret, subCreateBody, nowSec);
+		const createWebhookRes = await handleStripeWebhook(
+			new Request("https://relay.rfaturriza.my.id/v1/webhooks/stripe", {
+				method: "POST",
+				headers: { "stripe-signature": createSig },
+			}),
+			testEnv,
+			utf8Bytes(subCreateBody),
+			nowSec,
+		);
+		expect(createWebhookRes.status).toBe(200);
+		expect((await createWebhookRes.json()) as { handled: boolean }).toEqual({
+			received: true,
+			handled: true,
+		});
+
+		// Duplicate event delivery is idempotent
+		const dupWebhookRes = await handleStripeWebhook(
+			new Request("https://relay.rfaturriza.my.id/v1/webhooks/stripe", {
+				method: "POST",
+				headers: { "stripe-signature": createSig },
+			}),
+			testEnv,
+			utf8Bytes(subCreateBody),
+			nowSec,
+		);
+		expect(dupWebhookRes.status).toBe(200);
+		expect(await dupWebhookRes.json()).toEqual({ received: true, duplicate: true });
+
+		const resolvedPro = await resolveScopeQuotas(testEnv, projectId);
+		expect(resolvedPro.tier).toBe("pro");
+		expect(resolvedPro.quotas.maxCommitsPerScope).toBe(5000);
+
+		// Now commit #251 succeeds on Pro tier
+		const allowed251Res = await sendSync(
+			buildSignedPacket(project, owner, { type: "push", commit: blocked251 }, nowSec, 252),
+			"203.0.114.9",
+		);
+		expect(allowed251Res.status).toBe(200);
+		const hash251 = ((await allowed251Res.json()) as { hash: string }).hash;
+
+		// 4. Subscription deletion downgrades project back to Free tier (blocks #252 because 251 >= 250)
+		const subDeleteBody = JSON.stringify({
+			id: "evt_sub_del_1",
+			type: "customer.subscription.deleted",
+			data: {
+				object: {
+					id: "sub_nexv_pro_1",
+					metadata: { nexv_project_id: projectId },
+				},
+			},
+		});
+		const deleteSig = await signStripeHeader(secret, subDeleteBody, nowSec);
+		const deleteWebhookRes = await handleStripeWebhook(
+			new Request("https://relay.rfaturriza.my.id/v1/webhooks/stripe", {
+				method: "POST",
+				headers: { "stripe-signature": deleteSig },
+			}),
+			testEnv,
+			utf8Bytes(subDeleteBody),
+			nowSec,
+		);
+		expect(deleteWebhookRes.status).toBe(200);
+
+		const resolvedFree = await resolveScopeQuotas(testEnv, projectId);
+		expect(resolvedFree.tier).toBe("free");
+		expect(resolvedFree.quotas.maxCommitsPerScope).toBe(250);
+
+		const commit252 = signCommit(project, owner, 252, hash251, {
+			epoch: 1,
+			counter: 252,
+			members: null,
+			allowed: null,
+			items: {
+				SINGLE: {
+					version: 252,
+					sealed: {
+						nonce: Array.from({ length: 12 }, () => 252),
+						ciphertext: encodeStandardBase64(utf8Bytes("p252")),
+						tag: Array.from({ length: 16 }, () => 252),
+					},
+				},
+			},
+		});
+		const blocked252 = await sendSync(
+			buildSignedPacket(project, owner, { type: "push", commit: commit252 }, nowSec, 253),
+			"203.0.114.9",
+		);
+		expect(blocked252.status).toBe(409);
 	});
 });

@@ -226,6 +226,9 @@ impl Relay {
             Request::Push { commit } => {
                 handle_push(&tx, &scope, project, head.as_ref(), &packet.device, &commit)?
             }
+            Request::Compact { commit } => {
+                handle_compact(&tx, &scope, project, head.as_ref(), &packet.device, &commit)?
+            }
             Request::Pull { after } => handle_pull(
                 &tx,
                 &scope,
@@ -467,10 +470,62 @@ fn handle_push(
     device: &PublicDevice,
     commit: &Commit,
 ) -> RelayResult<Response> {
+    if commit.checkpoint.is_some() {
+        return Err(conflict(anyhow!(
+            "checkpoint commit requires compact request"
+        )));
+    }
     if &commit.author != device {
         return Err(unauthorized(anyhow!("wrong author")));
     }
     let next = commit.apply(project, head).map_err(conflict)?;
+    tx.execute(
+        "INSERT INTO changes VALUES(?1,?2,?3)",
+        params![
+            scope,
+            i64::try_from(next.revision).map_err(conflict)?,
+            serde_json::to_vec(commit).map_err(conflict)?
+        ],
+    )
+    .map_err(conflict)?;
+    tx.execute(
+        "INSERT OR REPLACE INTO heads VALUES(?1,?2)",
+        params![scope, serde_json::to_vec(&next).map_err(conflict)?],
+    )
+    .map_err(conflict)?;
+    Ok(Response::Stored { hash: next.hash })
+}
+
+fn handle_compact(
+    tx: &Transaction<'_>,
+    scope: &str,
+    project: &Project,
+    head: Option<&Head>,
+    device: &PublicDevice,
+    commit: &Commit,
+) -> RelayResult<Response> {
+    let old = head.ok_or_else(|| conflict(anyhow!("cannot compact empty environment")))?;
+    if commit.checkpoint != Some(true) {
+        return Err(conflict(anyhow!("compact requires checkpoint commit")));
+    }
+    if &commit.author != device || !project.owner.matches_identity(&commit.author) {
+        return Err(unauthorized(anyhow!(
+            "only project owner can compact history"
+        )));
+    }
+    require_admin(
+        Some(old),
+        &project.owner,
+        &commit.author,
+        now().map_err(conflict)?,
+    )
+    .map_err(unauthorized)?;
+    let next = commit.apply(project, Some(old)).map_err(conflict)?;
+    tx.execute(
+        "DELETE FROM changes WHERE scope=?1 AND rev<=?2",
+        params![scope, i64::try_from(old.revision).map_err(conflict)?],
+    )
+    .map_err(conflict)?;
     tx.execute(
         "INSERT INTO changes VALUES(?1,?2,?3)",
         params![

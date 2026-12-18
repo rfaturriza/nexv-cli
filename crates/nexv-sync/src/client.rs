@@ -5,8 +5,47 @@ use crate::{
 use anyhow::{Context, Result, bail, ensure};
 use nexv_crypto::{Identity, PublicDevice};
 use nexv_vault::{Cache, Head};
+use serde::Deserialize;
 use std::{path::Path, time::Duration};
 use url::{Host, Url};
+
+#[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
+pub struct RelayQuotas {
+    pub max_packet_bytes: Option<usize>,
+    pub max_commits_per_scope: Option<u64>,
+    pub max_storage_bytes_per_scope: Option<u64>,
+    pub max_invitations_per_scope: Option<u64>,
+    pub max_seen_nonces_per_scope: Option<u64>,
+}
+
+#[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
+pub struct RelayHealth {
+    pub status: String,
+    pub service: Option<String>,
+    pub version: Option<String>,
+    pub tier: Option<String>,
+    pub protocol: Option<String>,
+    pub billing_webhooks_configured: Option<bool>,
+    pub quotas: Option<RelayQuotas>,
+}
+
+/// # Errors
+/// Queries `<origin>/healthz` on the configured relay URL.
+pub fn probe_health(raw_url: &str) -> Result<RelayHealth> {
+    let url = endpoint(raw_url)?.join("/healthz")?;
+    let mut response = transport().get(url.as_str()).call()?;
+    ensure!(
+        response.status().is_success(),
+        "relay health check returned HTTP {}",
+        response.status()
+    );
+    let data = response
+        .body_mut()
+        .with_config()
+        .limit(64 * 1024)
+        .read_to_vec()?;
+    Ok(serde_json::from_slice(&data)?)
+}
 
 pub(crate) fn endpoint(raw: &str) -> Result<Url> {
     let url = Url::parse(raw)?;
@@ -190,5 +229,25 @@ impl<'a> Client<'a> {
         cache.state = head.state.clone();
         cache.base = Some(head);
         Ok(cache)
+    }
+
+    /// Synchronize local state and squash remote history into one signed checkpoint commit.
+    ///
+    /// # Errors
+    /// Requires the project owner identity and synchronized remote history.
+    pub fn compact(&self, local: &Cache, dir: &Path) -> Result<Cache> {
+        let mut synced = self.sync(Some(local), dir, false)?;
+        let base = synced.base.as_ref().context("nothing synced to compact")?;
+        let commit = Commit::build_checkpoint(&self.project, base, self.identity)?;
+        let next = commit.apply(&self.project, Some(base))?;
+        let Response::Stored { hash } = self.request(Request::Compact {
+            commit: Box::new(commit),
+        })?
+        else {
+            bail!("missing relay receipt")
+        };
+        ensure!(hash == next.hash, "wrong relay receipt");
+        synced.base = Some(next);
+        Ok(synced)
     }
 }

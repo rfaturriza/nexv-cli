@@ -1,7 +1,9 @@
 import { computeProjectId } from "./crypto.ts";
+import { TIER_QUOTAS, readFreeQuotas, resolveScopeQuotas } from "./entitlements.ts";
 import { defaultJwksProvider, verifyJwt } from "./oidc.ts";
 import { MAX_PACKET, validateOuterPacket } from "./protocol.ts";
 import { RelayScope } from "./relay-scope.ts";
+import { handleStripeWebhook } from "./stripe.ts";
 import { ProtocolError, parsePacket } from "./types.ts";
 
 export { RelayScope };
@@ -83,22 +85,51 @@ export default {
 			}
 
 			if (request.method === "GET" && url.pathname === "/healthz") {
+				const freeQuotas = readFreeQuotas(env);
 				return jsonResponse(
 					{
 						status: "ok",
 						service: "nexv-relay",
+						version: "1.2.0",
 						tier: env.RELAY_TIER ?? "free",
 						protocol: "v2-pq-hybrid",
+						billing_webhooks_configured: Boolean(env.STRIPE_WEBHOOK_SECRET),
 						quotas: {
 							max_packet_bytes: quotaInt(env.MAX_PACKET_BYTES, MAX_PACKET),
-							max_commits_per_scope: quotaInt(env.MAX_COMMITS_PER_SCOPE, 250),
-							max_storage_bytes_per_scope: quotaInt(env.MAX_STORAGE_BYTES_PER_SCOPE, 5_242_880),
-							max_invitations_per_scope: quotaInt(env.MAX_INVITATIONS_PER_SCOPE, 64),
-							max_seen_nonces_per_scope: quotaInt(env.MAX_SEEN_NONCES_PER_SCOPE, 10_000),
+							max_commits_per_scope: freeQuotas.maxCommitsPerScope,
+							max_storage_bytes_per_scope: freeQuotas.maxStorageBytesPerScope,
+							max_invitations_per_scope: freeQuotas.maxInvitationsPerScope,
+							max_seen_nonces_per_scope: freeQuotas.maxSeenNoncesPerScope,
+						},
+						tiers: {
+							free: {
+								max_commits_per_scope: freeQuotas.maxCommitsPerScope,
+								max_storage_bytes_per_scope: freeQuotas.maxStorageBytesPerScope,
+								max_invitations_per_scope: freeQuotas.maxInvitationsPerScope,
+								max_seen_nonces_per_scope: freeQuotas.maxSeenNoncesPerScope,
+							},
+							pro: {
+								max_commits_per_scope: TIER_QUOTAS.pro.maxCommitsPerScope,
+								max_storage_bytes_per_scope: TIER_QUOTAS.pro.maxStorageBytesPerScope,
+								max_invitations_per_scope: TIER_QUOTAS.pro.maxInvitationsPerScope,
+								max_seen_nonces_per_scope: TIER_QUOTAS.pro.maxSeenNoncesPerScope,
+							},
+							team: {
+								max_commits_per_scope: TIER_QUOTAS.team.maxCommitsPerScope,
+								max_storage_bytes_per_scope: TIER_QUOTAS.team.maxStorageBytesPerScope,
+								max_invitations_per_scope: TIER_QUOTAS.team.maxInvitationsPerScope,
+								max_seen_nonces_per_scope: TIER_QUOTAS.team.maxSeenNoncesPerScope,
+							},
 						},
 					},
 					200,
 				);
+			}
+
+			if (request.method === "POST" && url.pathname === "/v1/webhooks/stripe") {
+				const rawBytes = await readBoundedBody(request, 262_144);
+				const nowSec = Math.floor(Date.now() / 1000);
+				return handleStripeWebhook(request, env, rawBytes, nowSec);
 			}
 
 			if (request.method !== "POST" || url.pathname !== "/v1/sync") {
@@ -119,15 +150,17 @@ export default {
 			const nowSec = Math.floor(Date.now() / 1000);
 			validateOuterPacket(packet, nowSec, computeProjectId);
 
+			const { tier, quotas } = await resolveScopeQuotas(env, packet.project.scope.project_id);
 			const scopeKey = `${packet.project.scope.project_id}/${packet.project.scope.environment}`;
 			const stub = ctx.exports.RelayScope.getByName(scopeKey);
-			const outcome = await stub.processSync(packet, nowSec);
+			const outcome = await stub.processSync(packet, nowSec, quotas);
 
 			if (!outcome.ok) {
 				console.log(
 					JSON.stringify({
 						event: "sync_rejected",
 						op: packet.request.type,
+						tier,
 						scope: packet.project.scope.project_id.slice(0, 12),
 						status: outcome.httpStatus,
 						detail: outcome.detail,
@@ -150,6 +183,7 @@ export default {
 				JSON.stringify({
 					event: "sync_ok",
 					op: packet.request.type,
+					tier,
 					scope: packet.project.scope.project_id.slice(0, 12),
 					status: 200,
 					duration_ms: Date.now() - startedAt,

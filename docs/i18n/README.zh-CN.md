@@ -108,7 +108,9 @@ nexv vault upgrade --pq
 | `nexv agent guard --install` | 自动写入 Claude Code、Codex、Cursor、Antigravity 拒绝规则与钩子 |
 | `nexv agent allow/deny -- <CMD>` | 添加或撤销已签名允许列表中的精确命令 `argv` 摘要 |
 | `nexv audit verify` / `checkpoint` / `log` | 校验完整审计链与 ML-DSA-65 检查点，并支持导出 |
-| `nexv vault status` / `upgrade --pq` | 查看 `alg_suite` 状态并将 `v1` 仓库原地升级至 `v2-pq-hybrid`（支持 `--rotate-dek`） |
+| `nexv doctor` | 一键体检密钥环、审计链、AI 钩子、PQ 套件状态及中继健康度 |
+| `nexv relay <status\|set\|clear>` | 在 `nexv.toml` 中管理可选 `sync_url`（`--free` 使用 `relay.rfaturriza.my.id`） |
+| `nexv vault status` / `upgrade --pq` / `compact` | 查看套件、原地升级至 `v2-pq-hybrid`，并将远程历史压缩为 1 个签名检查点 |
 | `nexv recovery generate/restore` | 生成或恢复 Argon2id 加密的离线恢复包 |
 | `nexv device show` / `pair` | 显示混合设备指纹或通过 10 分钟一次性配对码绑定混合 PQ 设备 |
 | `nexv grant` / `revoke` / `members` | 团队角色管理（`admin`/`viewer`/`injector`）；撤销成员自动轮换 DEK |
@@ -117,15 +119,17 @@ nexv vault upgrade --pq
 | `nexv serve --data <DIR>` | 启动多线程零知识同步中继（内置 `/healthz` 与按 IP 限流） |
 | `nexv unlock` / `lock` *(仅 Linux)* | 通过内核 `linux-keyutils` 会话密钥环缓存无头设备解锁状态（最长 3600 秒） |
 
-## CI/CD 零知识 OIDC 门控与自托管中继
+## CI/CD 零知识 OIDC 门控与托管免费云中继
+
+> **托管免费零知识中继（`https://relay.rfaturriza.my.id`）**：本地离线模式仍为默认设置。如需跨设备同步且不想自建服务器，可运行 `nexv relay set --free`（或使用 `--url` / `NEXV_SYNC_URL`）按需启用基于 Cloudflare Workers + Durable Objects (SQLite) 与边缘 WAF 的中继（免费额度：`120 req/min/IP`、单包上限 `4 MiB`、每环境 `250` 次提交且支持 `nexv vault compact` 原地压缩、`5 MiB` 存储、`64` 个配对邀请、`100k req/day` 平台配额）。
 
 ```sh
 # 签发绑定到特定 GitHub Actions 仓库与环境的机器身份
-nexv --env prod --url https://relay.example.com machine issue gh-prod \
+nexv --env prod --url https://relay.rfaturriza.my.id machine issue gh-prod \
   --ttl 3600 \
   --oidc-issuer https://token.actions.githubusercontent.com \
   --oidc-subject "repo:rfaturriza/nexv-cli:environment:prod" \
-  --oidc-audience "https://relay.example.com" | gh secret set NEXV_MACHINE --env prod
+  --oidc-audience "https://relay.rfaturriza.my.id" | gh secret set NEXV_MACHINE --env prod
 ```
 
 ```yaml
@@ -138,11 +142,11 @@ steps:
   - run: nexv --env prod run -- ./deploy.sh
     env:
       NEXV_MACHINE: ${{ secrets.NEXV_MACHINE }}
-      NEXV_SYNC_URL: https://relay.example.com
-      NEXV_OIDC_AUDIENCE: https://relay.example.com
+      NEXV_SYNC_URL: https://relay.rfaturriza.my.id
+      NEXV_OIDC_AUDIENCE: https://relay.rfaturriza.my.id
 ```
 
-同时支持 HashiCorp Vault JWT 认证（`NEXV_OIDC_VAULT_URL`、`NEXV_OIDC_ROLE`、`NEXV_OIDC_PATH`）及 GitLab CI / Kubernetes 令牌文件（`NEXV_OIDC_TOKEN` / `NEXV_OIDC_TOKEN_FILE`）。自托管中继请参考 [`Dockerfile`](../../Dockerfile)、[`deploy/nexv-relay.service`](../../deploy/nexv-relay.service) 与 [`deploy/Caddyfile.example`](../../deploy/Caddyfile.example)。
+同时支持 HashiCorp Vault JWT 认证（`NEXV_OIDC_VAULT_URL`、`NEXV_OIDC_ROLE`、`NEXV_OIDC_PATH`）及 GitLab CI / Kubernetes 令牌文件（`NEXV_OIDC_TOKEN` / `NEXV_OIDC_TOKEN_FILE`）。自托管中继可部署 [`cloud/cf-relay/`](../../cloud/cf-relay/README.md)（`npx cf deploy`）或参考 [`Dockerfile`](../../Dockerfile)、[`deploy/nexv-relay.service`](../../deploy/nexv-relay.service) 与 [`deploy/Caddyfile.example`](../../deploy/Caddyfile.example)。
 
 ## 安全注意事项与完整参考
 
@@ -151,6 +155,7 @@ steps:
 - **完整英文技术文档**：
   - [CLI 与环境变量完整手册 (`CLI-REFERENCE.md`)](../CLI-REFERENCE.md)
   - [中继部署与 CI/CD 集成指南 (`DEPLOYMENT-AND-CICD.md`)](../DEPLOYMENT-AND-CICD.md)
+  - [Pro 级零知识配额架构 (`PRO-TIER-ARCHITECTURE.md`)](../PRO-TIER-ARCHITECTURE.md)
   - [密码学与安全白皮书 (`SECURITY-WHITEPAPER.md`)](../SECURITY-WHITEPAPER.md)
   - [安全响应政策 (`SECURITY.md`)](../../SECURITY.md)
 

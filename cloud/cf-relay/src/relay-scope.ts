@@ -5,6 +5,7 @@ import {
 	PAGE,
 	SKEW,
 	applyCommit,
+	applyCompact,
 	requireAdmin,
 	snapshotMember,
 	verifyInvitation,
@@ -130,13 +131,17 @@ export class RelayScope extends DurableObject<Env> {
 		);
 	}
 
-	async processSync(packet: Packet, nowSec: number): Promise<ScopeProcessResult> {
+	async processSync(
+		packet: Packet,
+		nowSec: number,
+		quotasOverride?: ScopeQuotas,
+	): Promise<ScopeProcessResult> {
 		try {
 			const result = this.ctx.storage.transactionSync<ScopeProcessSuccess>(() => {
 				if (Math.abs(nowSec - packet.timestamp) > SKEW) {
 					throw new ProtocolError(401, "unauthorized", "clock skew");
 				}
-				const quotas = this.readQuotas();
+				const quotas = quotasOverride ?? this.readQuotas();
 				this.recordNonce(packet.nonce, packet.timestamp, nowSec, quotas.maxSeenNoncesPerScope);
 				this.ctx.storage.sql.exec("DELETE FROM invitations WHERE expires <= ?", nowSec);
 
@@ -229,6 +234,29 @@ export class RelayScope extends DurableObject<Env> {
 								"free-tier scope storage quota exceeded (5 MiB)",
 							);
 						}
+						this.ctx.storage.sql.exec(
+							"INSERT INTO changes (rev, data) VALUES (?, ?)",
+							nextHead.revision,
+							commitJson,
+						);
+						this.ctx.storage.sql.exec(
+							"INSERT OR REPLACE INTO heads (id, data) VALUES (1, ?)",
+							headJson,
+						);
+						return { ok: true, response: { type: "stored", hash: nextHead.hash } };
+					}
+
+					case "compact": {
+						if (!exactSameDevice(req.commit.author, packet.device)) {
+							throw new ProtocolError(401, "unauthorized", "wrong author");
+						}
+						const nextHead = applyCompact(packet.project, head, req.commit);
+						const commitJson = encodeCommit(req.commit);
+						const headJson = JSON.stringify(nextHead);
+						if (commitJson.length + headJson.length > quotas.maxStorageBytesPerScope) {
+							throw new ProtocolError(409, "request rejected", "scope storage quota exceeded");
+						}
+						this.ctx.storage.sql.exec("DELETE FROM changes WHERE rev <= ?", head!.revision);
 						this.ctx.storage.sql.exec(
 							"INSERT INTO changes (rev, data) VALUES (?, ?)",
 							nextHead.revision,

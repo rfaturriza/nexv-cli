@@ -39,6 +39,7 @@ impl Fixture {
         let audit = Audit::open(&self.data, &identity, false)?;
         let session = Session {
             root: self.project.clone(),
+            data: self.data.clone(),
             env: cli.env,
             url: cli.url,
             identity,
@@ -414,6 +415,185 @@ fn live_relay_smoke() -> Result<()> {
             .read(&alice_dek, "CF_LIVE_SMOKE")?
             .expose(),
         b"pq-cloud-smoke-value"
+    );
+
+    // Push rev 4 with saved relay URL in nexv.toml, then compact history and pull from a fresh third device (carol)
+    verify_compacted_relay_pull(&url, &alice)
+}
+
+fn verify_compacted_relay_pull(url: &str, alice: &Fixture) -> Result<()> {
+    assert_eq!(alice.run(&["relay", "set", url], false)?, 0);
+    assert_eq!(alice.run(&["relay", "status"], false)?, 0);
+    assert_eq!(alice.run(&["doctor"], false)?, 0);
+    let extra = alice.project.join(".env.extra");
+    fs::write(&extra, b"COMPACT_AFTER=survives-compaction\n")?;
+    alice.run(&["import", extra.to_str().unwrap(), "--shred"], false)?;
+    assert_eq!(alice.run(&["sync"], false)?, 0);
+    assert_eq!(alice.run(&["vault", "compact"], false)?, 0);
+
+    let carol = Fixture::new()?;
+    fs::copy(
+        alice.project.join("nexv.toml"),
+        carol.project.join("nexv.toml"),
+    )?;
+    let carol_cfg = Config::read(&carol.project)?;
+    let carol_scope = carol_cfg.scope("dev")?;
+    let carol_id = Identity::from_seed(&carol.seed)?;
+    let carol_proj = nexv_sync::Project::new(&carol_cfg, "dev")?;
+    let carol_inv = nexv_sync::Client::new(url, carol_proj, &carol_id)?.pair()?;
+    let carol_fp = carol_inv.device.pairing_fingerprint()?;
+    assert_eq!(
+        alice.run(
+            &[
+                "grant",
+                "carol",
+                "--code",
+                &carol_inv.code,
+                "--fingerprint",
+                &carol_fp,
+                "--role",
+                "viewer",
+            ],
+            false,
+        )?,
+        0
+    );
+    assert_eq!(carol.run(&["sync"], false)?, 0);
+    let carol_cache = Repository::open(&carol.data)?
+        .load(&carol_scope, &carol_id)?
+        .context("carol synced compacted cache")?;
+    let carol_dek = carol_cache.state.unlock(&carol_id, nexv_sync::now()?)?;
+    assert_eq!(
+        carol_cache
+            .state
+            .read(&carol_dek, "CF_LIVE_SMOKE")?
+            .expose(),
+        b"pq-cloud-smoke-value"
+    );
+    assert_eq!(
+        carol_cache
+            .state
+            .read(&carol_dek, "COMPACT_AFTER")?
+            .expose(),
+        b"survives-compaction"
+    );
+    Ok(())
+}
+
+#[test]
+fn doctor_and_saved_relay_config_respect_rbacs_and_offline_default() -> Result<()> {
+    let fixture = Fixture::new()?;
+    fixture.run(&["init"], false)?;
+    let cfg_initial = Config::read(&fixture.project)?;
+    assert_eq!(cfg_initial.sync_url, None);
+
+    // Restricted AI agent can inspect doctor & relay status, but cannot change relay URL
+    assert_eq!(fixture.run(&["doctor"], true)?, 0);
+    assert_eq!(fixture.run(&["relay", "status"], true)?, 0);
+
+    // Admin sets --free relay URL, project_id stays invariant, then clears back to offline mode
+    assert_eq!(fixture.run(&["relay", "set", "--free"], false)?, 0);
+    let cfg_free = Config::read(&fixture.project)?;
+    assert_eq!(cfg_free.project_id, cfg_initial.project_id);
+    assert_eq!(
+        cfg_free.sync_url.as_deref(),
+        Some(nexv_vault::FREE_RELAY_URL)
+    );
+    assert_eq!(fixture.run(&["relay", "clear"], false)?, 0);
+    let cfg_cleared = Config::read(&fixture.project)?;
+    assert_eq!(cfg_cleared.sync_url, None);
+    assert_eq!(cfg_cleared.project_id, cfg_initial.project_id);
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires NEXV_LIVE_RELAY_URL and GitHub Actions OIDC env"]
+fn live_oidc_policy_gate_smoke() -> Result<()> {
+    use base64::Engine as _;
+
+    let url =
+        std::env::var("NEXV_LIVE_RELAY_URL").context("set NEXV_LIVE_RELAY_URL to run test")?;
+    let audience = std::env::var("NEXV_OIDC_AUDIENCE").unwrap_or_else(|_| url.clone());
+    let jwt = nexv_sync::machine::oidc_token()?
+        .context("OIDC token unavailable; run inside GitHub Actions with id-token: write")?;
+
+    let payload_b64 = jwt.split('.').nth(1).context("malformed JWT")?;
+    let payload_bytes = base64::engine::general_purpose::URL_SAFE_NO_PAD.decode(payload_b64)?;
+    let claims: serde_json::Value = serde_json::from_slice(&payload_bytes)?;
+    let issuer = claims["iss"]
+        .as_str()
+        .context("missing iss claim")?
+        .trim_end_matches('/')
+        .to_owned();
+    let subject = claims["sub"]
+        .as_str()
+        .context("missing sub claim")?
+        .to_owned();
+
+    let alice = Fixture::new()?;
+    alice.run(&["init"], false)?;
+    let source = alice.project.join(".env");
+    fs::write(&source, b"OIDC_LIVE_SECRET=github-jwks-verified\n")?;
+    alice.run(&["import", source.to_str().unwrap(), "--shred"], false)?;
+    let mut synced = {
+        alice.run(&["--url", &url, "sync"], false)?;
+        let cfg = Config::read(&alice.project)?;
+        let scope = cfg.scope("dev")?;
+        let id = Identity::from_seed(&alice.seed)?;
+        Repository::open(&alice.data)?
+            .load(&scope, &id)?
+            .context("alice synced cache")?
+    };
+
+    let cfg = Config::read(&alice.project)?;
+    let project = nexv_sync::Project::new(&cfg, "dev")?;
+    let alice_id = Identity::from_seed(&alice.seed)?;
+    let machine_seed = generate_key()?;
+    let machine_id = Identity::from_seed(&machine_seed)?;
+    let dek = synced.state.unlock(&alice_id, nexv_sync::now()?)?;
+    synced.state.grant_with_oidc(
+        &dek,
+        "gh-ci-smoke",
+        machine_id.public(),
+        nexv_vault::Role::Injector,
+        Some(nexv_sync::now()? + 600),
+        Some(nexv_vault::OidcPolicy {
+            issuer,
+            subject,
+            audience,
+        }),
+    )?;
+    let mut pushed = nexv_sync::Client::new(&url, project.clone(), &alice_id)?.sync(
+        Some(&synced),
+        &alice.project,
+        false,
+    )?;
+    Repository::open(&alice.data)?.save(&mut pushed, &alice_id)?;
+
+    // Pull without OIDC token fails against Cloudflare JWKS Policy Gate
+    let unauth = nexv_sync::Client::new(&url, project.clone(), &machine_id)?.sync(
+        None,
+        &alice.project,
+        false,
+    );
+    assert!(unauth.is_err(), "pull without OIDC token must fail");
+
+    // Pull with real GitHub Actions OIDC JWT succeeds and decrypts via pinned DEK context
+    let authed = nexv_sync::Client::new(&url, project, &machine_id)?
+        .with_oidc_token(Some(jwt))
+        .sync(None, &alice.project, false)?;
+    let machine_dek = authed.state.unlock(&machine_id, nexv_sync::now()?)?;
+    assert_eq!(
+        authed
+            .state
+            .read(&machine_dek, "OIDC_LIVE_SECRET")?
+            .expose(),
+        b"github-jwks-verified"
+    );
+
+    assert_eq!(
+        alice.run(&["--url", &url, "revoke", "gh-ci-smoke"], false)?,
+        0
     );
     Ok(())
 }

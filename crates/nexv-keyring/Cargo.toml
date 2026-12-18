@@ -3,7 +3,12 @@ name = "nexv-keyring"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
-publish.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+keywords.workspace = true
+categories.workspace = true
+description = "OS keyring seed custody and Argon2id headless device unlock for NEXV"
 
 [dependencies]
 anyhow.workspace = true

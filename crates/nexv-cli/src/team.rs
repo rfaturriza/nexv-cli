@@ -9,6 +9,10 @@ use nexv_vault::{Cache, Config, OidcPolicy, Role, validate_env};
 use std::io::{self, IsTerminal, Write};
 
 impl Session {
+    pub fn effective_url<'a>(&'a self, cfg: &'a Config) -> Option<&'a str> {
+        self.url.as_deref().or(cfg.sync_url.as_deref())
+    }
+
     pub fn client(&self, cfg: &Config) -> Result<Client<'_>> {
         let oidc = if self.machine {
             nexv_sync::machine::oidc_token()?
@@ -16,9 +20,8 @@ impl Session {
             None
         };
         Ok(Client::new(
-            self.url
-                .as_deref()
-                .context("provide --url or NEXV_SYNC_URL")?,
+            self.effective_url(cfg)
+                .context("provide --url, NEXV_SYNC_URL, or configure nexv relay set")?,
             Project::new(cfg, &self.env)?,
             &self.identity,
         )?
@@ -95,6 +98,10 @@ impl Session {
                 oidc_subject,
                 oidc_audience,
             }) => {
+                ensure!(
+                    self.effective_url(cfg).is_some(),
+                    "machine issuance requires a configured relay"
+                );
                 bootstrap = Some(self.issue_machine(
                     state,
                     &name,
@@ -107,7 +114,7 @@ impl Session {
             _ => bail!("invalid team command"),
         }
         self.save(cfg, cache, false)?;
-        if self.url.is_some() {
+        if self.effective_url(cfg).is_some() {
             self.sync(cfg, Some(cache), false)
                 .context("membership saved locally. Retry nexv sync to publish")?;
         } else {
@@ -139,10 +146,6 @@ impl Session {
         ensure!(
             (1..=86_400).contains(&ttl),
             "use a TTL between 1 and 86400 seconds"
-        );
-        ensure!(
-            self.url.is_some(),
-            "machine issuance requires a configured relay"
         );
         let oidc = match (oidc_issuer, oidc_subject, oidc_audience) {
             (Some(issuer), Some(subject), Some(audience)) => Some(OidcPolicy {

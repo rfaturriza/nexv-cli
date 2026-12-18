@@ -6,6 +6,31 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     path::Path,
 };
+use url::{Host, Url};
+
+pub const FREE_RELAY_URL: &str = "https://relay.rfaturriza.my.id";
+
+/// # Errors
+/// Accepts HTTPS relay origins or numeric loopback HTTP URLs without credentials or query strings.
+pub fn validate_sync_url(raw: &str) -> Result<()> {
+    ensure!(
+        !raw.is_empty() && raw.len() <= 256 && !raw.contains('\0'),
+        "invalid sync URL length"
+    );
+    let url = Url::parse(raw).map_err(|_| anyhow!("invalid sync URL"))?;
+    let local = matches!(url.host(), Some(Host::Ipv4(ip)) if ip.is_loopback())
+        || matches!(url.host(), Some(Host::Ipv6(ip)) if ip.is_loopback());
+    ensure!(
+        (url.scheme() == "https" || (local && url.scheme() == "http"))
+            && url.host().is_some()
+            && url.password().is_none()
+            && url.username().is_empty()
+            && url.query().is_none()
+            && url.fragment().is_none(),
+        "use an HTTPS origin or a numeric loopback HTTP address"
+    );
+    Ok(())
+}
 
 /// # Errors
 /// Accepts portable environment variable names, reserving NEXV's own prefix.
@@ -64,6 +89,8 @@ pub struct Config {
     pub project_id: String,
     pub project_nonce: String,
     pub owner: PublicDevice,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sync_url: Option<String>,
     #[serde(default)]
     pub required: BTreeMap<String, BTreeSet<String>>,
 }
@@ -78,6 +105,7 @@ impl Config {
             project_id: Self::project_id(&owner, &project_nonce),
             project_nonce,
             owner,
+            sync_url: None,
             required: BTreeMap::new(),
         })
     }
@@ -111,6 +139,9 @@ impl Config {
                 && self.project_id == Self::project_id(&self.owner, &self.project_nonce),
             "project identity mismatch or unsupported format"
         );
+        if let Some(sync_url) = &self.sync_url {
+            validate_sync_url(sync_url)?;
+        }
         for (env, names) in &self.required {
             validate_env(env)?;
             ensure!(names.len() <= MAX_ITEMS, "too many variables");
@@ -207,6 +238,36 @@ mod tests {
         cfg.save(dir.path(), true)?;
         assert!(cfg.save(dir.path(), true).is_err());
         assert_eq!(Config::read(dir.path())?, cfg);
+
+        // Legacy TOML without sync_url parses cleanly as None
+        let without_sync = format!(
+            "format = 1\nproject_id = \"{}\"\nproject_nonce = \"{}\"\n\n[owner]\nsigning = {:?}\nwrapping = {:?}\n",
+            cfg.project_id, cfg.project_nonce, cfg.owner.signing, cfg.owner.wrapping
+        );
+        let parsed_legacy = Config::parse(without_sync.as_bytes())?;
+        assert_eq!(parsed_legacy.sync_url, None);
+
+        // Valid HTTPS and loopback URLs persist without altering project_id
+        let mut with_relay = cfg.clone();
+        with_relay.sync_url = Some(FREE_RELAY_URL.into());
+        assert_eq!(
+            Config::parse(toml::to_string_pretty(&with_relay)?.as_bytes())?,
+            with_relay
+        );
+        with_relay.sync_url = Some("http://127.0.0.1:7474".into());
+        assert!(with_relay.validate().is_ok());
+
+        for bad_url in [
+            "",
+            "http://relay.example.com",
+            "https://user:pass@relay.example.com",
+            "https://relay.example.com?foo=bar",
+            "https://relay.example.com#frag",
+        ] {
+            let mut bad = cfg.clone();
+            bad.sync_url = Some(bad_url.into());
+            assert!(bad.validate().is_err(), "{bad_url}");
+        }
         Ok(())
     }
 }

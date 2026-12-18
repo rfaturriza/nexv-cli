@@ -556,6 +556,34 @@ a,
   border-bottom: 1px solid var(--color-border-subtle);
 }
 
+.replay-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 6px 12px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-foreground);
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color var(--transition-fast), color var(--transition-fast), background-color var(--transition-fast);
+}
+
+.replay-btn:hover {
+  border-color: var(--color-accent);
+  color: var(--color-accent);
+}
+
+.replay-btn.is-playing {
+  border-color: var(--color-accent);
+  background: rgba(34, 197, 94, 0.12);
+  color: var(--color-accent);
+}
+
 .window-dots {
   display: inline-flex;
   align-items: center;
@@ -622,6 +650,12 @@ a,
 .term-line {
   display: block;
   white-space: pre;
+  transition: opacity 150ms ease, transform 150ms ease;
+}
+
+.term-line.is-step-hidden {
+  opacity: 0;
+  transform: translateY(3px);
 }
 
 .term-cmd { color: var(--color-foreground); font-weight: 600; }
@@ -1026,6 +1060,79 @@ a,
   color: var(--color-accent);
   text-decoration: underline;
   text-underline-offset: 3px;
+}
+
+.tier-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: var(--space-md);
+}
+
+.tier-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
+  padding: var(--space-lg);
+  background: var(--color-card);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-xl);
+}
+
+.tier-card--featured {
+  border-color: var(--color-accent);
+  box-shadow: 0 12px 32px rgba(34, 197, 94, 0.1);
+}
+
+.tier-header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-sm);
+}
+
+.tier-header h3 {
+  font-size: 1.08rem;
+  color: var(--color-foreground);
+}
+
+.tier-price {
+  font-family: var(--font-mono);
+  font-size: 0.875rem;
+  font-weight: 700;
+  color: var(--color-accent);
+}
+
+.tier-desc {
+  font-size: 0.9rem;
+  color: var(--color-muted-foreground);
+}
+
+.tier-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 0.875rem;
+  color: var(--color-foreground);
+}
+
+.tier-list li {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.tier-list li::before {
+  content: ">";
+  font-family: var(--font-mono);
+  color: var(--color-accent);
+  font-weight: 700;
+}
+
+.tier-card .tier-cta {
+  margin-top: auto;
 }
 
 .docs-grid {

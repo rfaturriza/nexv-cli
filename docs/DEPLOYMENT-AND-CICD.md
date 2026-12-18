@@ -14,24 +14,31 @@ The relay stores only public keys, dual-signed (`Ed25519 + ML-DSA-65` for PQ dev
 
 ### Hosted Free-Tier Relay (`https://relay.rfaturriza.my.id`)
 
-Local offline mode stays the default; pass `--url` or set `NEXV_SYNC_URL` to opt in without hosting your own server:
+Local offline mode stays the default; pass `--url`, set `NEXV_SYNC_URL`, or persist an opt-in origin in `nexv.toml` via `nexv relay set --free`:
 
 ```sh
-curl -fsS https://relay.rfaturriza.my.id/healthz
-export NEXV_SYNC_URL=https://relay.rfaturriza.my.id
+nexv relay set --free
+nexv relay status
 nexv sync
+nexv doctor
 ```
 
-Hosted Cloudflare Workers + Durable Objects (SQLite) guardrails:
+When a scope approaches the Free Tier commit cap (`250` commits, warned automatically at `>= 80%` by `nexv doctor`), the project owner can squash remote commit history in-place to 1 checkpoint commit without touching encrypted values:
 
-| Limit | Configured Value | Notes |
-| --- | --- | --- |
-| Per-IP Rate Limit | `120 req/min/IP` | Returns `HTTP 429` + `Retry-After: 60` |
-| Max Packet Size | `4 MiB` (`4,194,304` bytes) | Rejects oversized packets with `HTTP 413` |
-| Max Commits per Scope | `250` commits / `(project, env)` | Isolated Durable Object per scope (`HTTP 409` on cap) |
-| Max Storage per Scope | `5 MiB` (`5,242,880` bytes) | Bounded SQLite commit + index usage |
-| Max Active Invitations | `64` / scope (`10,000` seen nonces) | Expired nonces/invitations cleaned automatically via DO `alarm()` |
-| Cloudflare Workers Free Plan | `100k req/day` (`5 GB` DO SQLite total) | Platform-wide shared Free-Tier allowance |
+```sh
+nexv vault compact
+```
+
+Hosted Cloudflare Workers + Durable Objects (SQLite) guardrails & D1-backed tiers (see [`PRO-TIER-ARCHITECTURE.md`](PRO-TIER-ARCHITECTURE.md)):
+
+| Limit | Free Tier (`$0`) | Pro / Team Tier | Notes |
+| --- | --- | --- | --- |
+| Per-IP Rate Limit | `120 req/min/IP` | `120 req/min/IP` | Returns `HTTP 429` + `Retry-After: 60` |
+| Max Packet Size | `4 MiB` (`4,194,304` B) | `4 MiB` | Rejects oversized packets with `HTTP 413` |
+| Max Commits per Scope | `250` / `(project, env)` | `5,000` / `25,000` | D1 `project_entitlements` + `nexv vault compact` support |
+| Max Storage per Scope | `5 MiB` (`5,242,880` B) | `50 MiB` / `250 MiB` | Bounded SQLite commit + index usage |
+| Max Active Invitations | `64` (`10,000` nonces) | `256` / `512` | Expired nonces/invitations cleaned automatically via DO `alarm()` |
+| Edge Protection & Billing | Cloudflare Custom WAF | Same + Stripe Webhook | Non-API routes return `HTTP 403` at edge; billing hooks at `POST /v1/webhooks/stripe` |
 
 ### Option A: Systemd + Caddy TLS Reverse Proxy (Recommended for VPS)
 
@@ -58,11 +65,11 @@ Hosted Cloudflare Workers + Durable Objects (SQLite) guardrails:
 ### Option B: Docker Behind Ingress TLS
 
 ```sh
-docker build -t nexv-relay:1.1.0 .
+docker build -t nexv-relay:1.2.0 .
 docker run -d --name nexv-relay \
   -p 127.0.0.1:7474:7474 \
   -v nexv-relay-data:/var/lib/nexv \
-  nexv-relay:1.1.0
+  nexv-relay:1.2.0
 ```
 
 > **Note**: [`Dockerfile`](../Dockerfile) passes `--bind 0.0.0.0:7474 --allow-non-loopback`. Always terminate TLS in front of the container so relay traffic is HTTPS end-to-end; `nexv` CLI clients refuse non-loopback `http://` URLs.
@@ -71,8 +78,9 @@ docker run -d --name nexv-relay \
 
 Deploy your own serverless relay on Cloudflare Workers Free tier (custom domain, `120 req/min/IP`, `v2-pq-hybrid` + OIDC JWKS verification):
 
-1. Update `accountId` and `worker.domains` in [`cloud/cf-relay/cloudflare.config.ts`](../cloud/cf-relay/cloudflare.config.ts).
-2. Verify and deploy with the `cf` CLI (see [`cloud/cf-relay/README.md`](../cloud/cf-relay/README.md)):
+1. Create a D1 database (`npx cf d1 create --name nexv-relay-entitlements`) and run [`cloud/cf-relay/migrations/0001_entitlements.sql`](../cloud/cf-relay/migrations/0001_entitlements.sql).
+2. Update `accountId`, `worker.domains`, and `ENTITLEMENTS_DB.id` in [`cloud/cf-relay/cloudflare.config.ts`](../cloud/cf-relay/cloudflare.config.ts).
+3. Verify and deploy with the `cf` CLI (see [`cloud/cf-relay/README.md`](../cloud/cf-relay/README.md) and [`PRO-TIER-ARCHITECTURE.md`](PRO-TIER-ARCHITECTURE.md)):
    ```sh
    cd cloud/cf-relay
    npm install

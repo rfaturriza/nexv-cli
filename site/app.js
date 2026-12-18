@@ -40,6 +40,9 @@
       if (tabs.length === 0) return;
 
       function activate(targetTab, focusTab) {
+        if (typeof window.__nexvStopReplay === "function") {
+          window.__nexvStopReplay();
+        }
         tabs.forEach(function (tab) {
           var selected = tab === targetTab;
           tab.setAttribute("aria-selected", selected ? "true" : "false");
@@ -50,6 +53,11 @@
             var panel = document.getElementById(panelId);
             if (panel) {
               panel.hidden = !selected;
+              if (selected) {
+                panel.querySelectorAll(".term-line.is-step-hidden").forEach(function (line) {
+                  line.classList.remove("is-step-hidden");
+                });
+              }
             }
           }
         });
@@ -184,10 +192,68 @@
     });
   }
 
+  function initTerminalReplay() {
+    var replayBtn = document.getElementById("replay-demo-btn");
+    var statusEl = document.getElementById("copy-status");
+    if (!replayBtn) return;
+
+    var timers = [];
+    var labelEl = replayBtn.querySelector("[data-replay-label]");
+
+    function clearTimers() {
+      timers.forEach(function (id) {
+        window.clearTimeout(id);
+      });
+      timers = [];
+      replayBtn.classList.remove("is-playing");
+      if (labelEl) labelEl.textContent = "Replay Demo";
+    }
+
+    window.__nexvStopReplay = clearTimers;
+
+    replayBtn.addEventListener("click", function () {
+      var activePanel = document.querySelector(".terminal-shell .terminal-body:not([hidden])");
+      if (!activePanel) return;
+      var lines = Array.prototype.slice.call(activePanel.querySelectorAll(".term-line"));
+      clearTimers();
+
+      var reduced =
+        window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      if (reduced || lines.length === 0) {
+        lines.forEach(function (line) {
+          line.classList.remove("is-step-hidden");
+        });
+        if (statusEl) statusEl.textContent = "Displayed terminal demo output.";
+        return;
+      }
+
+      replayBtn.classList.add("is-playing");
+      if (labelEl) labelEl.textContent = "Playing...";
+      lines.forEach(function (line) {
+        line.classList.add("is-step-hidden");
+      });
+
+      var delay = 40;
+      lines.forEach(function (line, idx) {
+        var timerId = window.setTimeout(function () {
+          line.classList.remove("is-step-hidden");
+          if (idx === lines.length - 1) {
+            replayBtn.classList.remove("is-playing");
+            if (labelEl) labelEl.textContent = "Replay Demo";
+            if (statusEl) statusEl.textContent = "Finished terminal workflow replay.";
+          }
+        }, delay);
+        timers.push(timerId);
+        delay += 150;
+      });
+    });
+  }
+
   document.addEventListener("DOMContentLoaded", function () {
     initReveal();
     initTabs();
     initCopyButtons();
     initMobileNav();
+    initTerminalReplay();
   });
 })();

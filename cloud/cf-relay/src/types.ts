@@ -84,6 +84,7 @@ export interface Commit {
 	delta: Delta;
 	signature: string;
 	pq_signature?: string;
+	checkpoint?: boolean;
 }
 
 export interface Invitation {
@@ -97,6 +98,7 @@ export interface Invitation {
 export type SyncRequest =
 	| { type: "pull"; after: number }
 	| { type: "push"; commit: Commit }
+	| { type: "compact"; commit: Commit }
 	| { type: "pair"; invite: Invitation }
 	| { type: "redeem"; code: string; fingerprint: string };
 
@@ -355,7 +357,7 @@ export function parseCommit(raw: unknown): Commit {
 	if (!isPlainObject(raw)) throw new ProtocolError(400, "bad request", "invalid commit");
 	assertNoUnknownKeys(
 		raw,
-		["revision", "previous", "author", "delta", "signature", "pq_signature"],
+		["revision", "previous", "author", "delta", "signature", "pq_signature", "checkpoint"],
 		"commit",
 	);
 	const out: Commit = {
@@ -367,6 +369,12 @@ export function parseCommit(raw: unknown): Commit {
 	};
 	if (raw.pq_signature !== undefined && raw.pq_signature !== null) {
 		out.pq_signature = assertString(raw.pq_signature, "commit.pq_signature");
+	}
+	if (raw.checkpoint !== undefined && raw.checkpoint !== null) {
+		if (raw.checkpoint !== true) {
+			throw new ProtocolError(400, "bad request", "invalid commit.checkpoint");
+		}
+		out.checkpoint = true;
 	}
 	return out;
 }
@@ -396,6 +404,9 @@ export function parseRequest(raw: unknown): SyncRequest {
 		case "push":
 			assertNoUnknownKeys(raw, ["type", "commit"], "request");
 			return { type: "push", commit: parseCommit(raw.commit) };
+		case "compact":
+			assertNoUnknownKeys(raw, ["type", "commit"], "request");
+			return { type: "compact", commit: parseCommit(raw.commit) };
 		case "pair":
 			assertNoUnknownKeys(raw, ["type", "invite"], "request");
 			return { type: "pair", invite: parseInvitation(raw.invite) };

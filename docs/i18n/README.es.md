@@ -82,29 +82,31 @@ nexv vault upgrade --pq          # Migra la bóveda v1 a v2-pq-hybrid sin recifr
 
 | Grupo | Comandos |
 | --- | --- |
-| Identidad, Bóveda y PQ | `nexv init`, `nexv device show`, `nexv device pair`, `nexv vault status`, `nexv vault upgrade --pq [--rotate-dek]`, `nexv recovery generate/restore` |
+| Identidad, Bóveda y PQ | `nexv init`, `nexv doctor`, `nexv device show`, `nexv device pair`, `nexv vault status`, `nexv vault upgrade --pq [--rotate-dek]`, `nexv vault compact`, `nexv recovery generate/restore` |
 | Secretos | `nexv set`, `nexv get`, `nexv list`, `nexv rm`, `nexv import --shred` |
 | Ejecución y Agentes | `nexv run -- <cmd>`, `nexv agent guard --install`, `nexv agent allow/deny` |
-| Equipo y Sincronización | `nexv sync [--accept-remote]`, `nexv grant`, `nexv revoke`, `nexv members`, `nexv machine issue` |
+| Equipo y Sincronización | `nexv relay <status\|set\|clear>`, `nexv sync [--accept-remote]`, `nexv grant`, `nexv revoke`, `nexv members`, `nexv machine issue` |
 | Relay y Servidor Linux | `nexv serve --data <dir>`, Linux `nexv unlock --ttl <seg>` / `nexv lock` |
 
-## CI/CD con OIDC Zero-Knowledge
+## Relay Cloud Gratuito y CI/CD con OIDC Zero-Knowledge
+
+> **Relay Zero-Knowledge Gratuito (`https://relay.rfaturriza.my.id`)**: El modo offline local sigue siendo el predeterminado. Activa la sincronización en Cloudflare Workers + Durable Objects SQLite (con WAF en el borde) ejecutando `nexv relay set --free` o pasando `--url https://relay.rfaturriza.my.id` (cuotas Free Tier: `120 req/min/IP`, paquetes `<= 4 MiB`, `250` commits/entorno compactables con `nexv vault compact`, `5 MiB`/entorno, `64` invitaciones/entorno y `100k req/día`).
 
 ```sh
-nexv --env prod --url https://relay.example.com machine issue gh-prod \
+nexv --env prod --url https://relay.rfaturriza.my.id machine issue gh-prod \
   --ttl 3600 \
   --oidc-issuer https://token.actions.githubusercontent.com \
   --oidc-subject "repo:rfaturriza/nexv-cli:environment:prod" \
-  --oidc-audience "https://relay.example.com" | gh secret set NEXV_MACHINE --env prod
+  --oidc-audience "https://relay.rfaturriza.my.id" | gh secret set NEXV_MACHINE --env prod
 ```
 
-También compatible con HashiCorp Vault (`NEXV_OIDC_VAULT_URL`), GitLab CI / Kubernetes (`NEXV_OIDC_TOKEN` / `NEXV_OIDC_TOKEN_FILE`), [`Dockerfile`](../../Dockerfile), [`deploy/nexv-relay.service`](../../deploy/nexv-relay.service) y [`deploy/Caddyfile.example`](../../deploy/Caddyfile.example).
+También compatible con HashiCorp Vault (`NEXV_OIDC_VAULT_URL`), GitLab CI / Kubernetes (`NEXV_OIDC_TOKEN` / `NEXV_OIDC_TOKEN_FILE`), autohospedaje serverless en [`cloud/cf-relay/`](../../cloud/cf-relay/README.md) (`npx cf deploy`), [`Dockerfile`](../../Dockerfile), [`deploy/nexv-relay.service`](../../deploy/nexv-relay.service) y [`deploy/Caddyfile.example`](../../deploy/Caddyfile.example).
 
 ## Notas y Documentación Técnica
 
 - Los secretos menores de `6` bytes no se redactan para evitar falsos positivos (se emite aviso por `stderr` al guardarlos).
 - En sistemas Copy-on-Write (APFS/ZFS/Btrfs) o SSD, los bloques anteriores al `--shred` pueden persistir en instantáneas.
-- Documentación completa en inglés: [`CLI-REFERENCE.md`](../CLI-REFERENCE.md), [`DEPLOYMENT-AND-CICD.md`](../DEPLOYMENT-AND-CICD.md), [`SECURITY-WHITEPAPER.md`](../SECURITY-WHITEPAPER.md) y [`SECURITY.md`](../../SECURITY.md).
+- Documentación completa en inglés: [`CLI-REFERENCE.md`](../CLI-REFERENCE.md), [`DEPLOYMENT-AND-CICD.md`](../DEPLOYMENT-AND-CICD.md), [`PRO-TIER-ARCHITECTURE.md`](../PRO-TIER-ARCHITECTURE.md), [`SECURITY-WHITEPAPER.md`](../SECURITY-WHITEPAPER.md) y [`SECURITY.md`](../../SECURITY.md).
 
 ## Licencia
 

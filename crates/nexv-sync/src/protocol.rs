@@ -194,12 +194,19 @@ pub(crate) struct Commit {
     signature: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pq_signature: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub checkpoint: Option<bool>,
 }
 
 impl Commit {
     fn message(&self, project: &Project) -> Result<Vec<u8>> {
+        let domain = if self.checkpoint == Some(true) {
+            "nexv/v2/checkpoint"
+        } else {
+            "nexv/v1/commit"
+        };
         Ok(serde_json::to_vec(&(
-            "nexv/v1/commit",
+            domain,
             project,
             self.revision,
             &self.previous,
@@ -226,6 +233,34 @@ impl Commit {
             delta: Delta::between(before.map(|h| &h.state), state),
             signature: String::new(),
             pq_signature: None,
+            checkpoint: None,
+        };
+        let msg = commit.message(project)?;
+        commit.signature = id.sign(&msg)?;
+        if commit.author.has_pq() {
+            commit.pq_signature = Some(id.sign_pq(PQ_COMMIT_DOMAIN, &msg)?);
+        }
+        Ok(commit)
+    }
+
+    pub fn build_checkpoint(project: &Project, current: &Head, id: &Identity) -> Result<Self> {
+        ensure!(current.state.scope == project.scope, "wrong environment");
+        ensure!(
+            project.owner.matches_identity(&id.public()),
+            "compacting remote history requires the project owner device"
+        );
+        current.state.validate()?;
+        let mut commit = Self {
+            revision: current
+                .revision
+                .checked_add(1)
+                .context("revision overflow")?,
+            previous: current.hash.clone(),
+            author: id.public(),
+            delta: Delta::between(None, &current.state),
+            signature: String::new(),
+            pq_signature: None,
+            checkpoint: Some(true),
         };
         let msg = commit.message(project)?;
         commit.signature = id.sign(&msg)?;
@@ -238,6 +273,60 @@ impl Commit {
     pub fn apply(&self, project: &Project, before: Option<&Head>) -> Result<Head> {
         project.validate()?;
         self.author.validate()?;
+        ensure!(self.checkpoint != Some(false), "invalid checkpoint flag");
+        if self.checkpoint == Some(true) {
+            ensure!(
+                project.owner.matches_identity(&self.author) && self.revision > 0,
+                "checkpoint commit requires project owner"
+            );
+            let message = self.message(project)?;
+            self.author.verify(&message, &self.signature)?;
+            let state = self.delta.apply(&project.scope, None)?;
+            let owner_member = state
+                .members
+                .values()
+                .find(|m| m.device.matches_identity(&self.author))
+                .context("unknown checkpoint author")?;
+            ensure!(
+                owner_member.role == Role::Admin && owner_member.expires.is_none(),
+                "checkpoint commit requires active owner admin"
+            );
+            if let Some(pq_sig) = &self.pq_signature {
+                self.author.verify_pq(PQ_COMMIT_DOMAIN, &message, pq_sig)?;
+            } else {
+                ensure!(
+                    !self.author.has_pq() && state.alg_suite == AlgSuite::V1X25519Aes256Gcm,
+                    "missing ML-DSA-65 commit signature"
+                );
+            }
+            if let Some(old) = before {
+                ensure!(
+                    old.state.scope == project.scope && self.revision > old.revision,
+                    "conflicting revision"
+                );
+                ensure!(
+                    state.alg_suite >= old.state.alg_suite,
+                    "algorithm suite downgrade rejected"
+                );
+                ensure!(
+                    state.epoch >= old.state.epoch && state.counter >= old.state.counter,
+                    "epoch or counter rollback"
+                );
+                if self.revision == old.revision + 1 {
+                    ensure!(self.previous == old.hash, "conflicting revision");
+                    ensure!(
+                        state == old.state,
+                        "compaction cannot modify environment state"
+                    );
+                }
+            }
+            let hash = blake3::hash(&message).to_hex().to_string();
+            return Ok(Head {
+                revision: self.revision,
+                hash,
+                state,
+            });
+        }
         if let Some(old) = before {
             ensure!(
                 old.state.scope == project.scope
@@ -345,6 +434,7 @@ impl Invitation {
 pub(crate) enum Request {
     Pull { after: u64 },
     Push { commit: Box<Commit> },
+    Compact { commit: Box<Commit> },
     Pair { invite: Invitation },
     Redeem { code: String, fingerprint: String },
 }

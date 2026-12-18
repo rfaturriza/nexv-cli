@@ -68,18 +68,22 @@ nexv vault upgrade --pq          # 既存 v1 Vault をアイテム再暗号化�
 
 | カテゴリ | 主なコマンド |
 | --- | --- |
-| 初期化・移行・復旧 | `nexv init`, `nexv device show`, `nexv device pair`, `nexv vault status`, `nexv vault upgrade --pq [--rotate-dek]`, `nexv recovery generate/restore` |
+| 初期化・移行・復旧 | `nexv init`, `nexv doctor`, `nexv device show`, `nexv device pair`, `nexv vault status`, `nexv vault upgrade --pq [--rotate-dek]`, `nexv vault compact`, `nexv recovery generate/restore` |
 | シークレット管理 | `nexv set`, `nexv get`, `nexv list`, `nexv rm`, `nexv import --shred` |
 | 実行・エージェント制御 | `nexv run -- <cmd>`, `nexv agent guard --install`, `nexv agent allow/deny` |
 | 監査ログ | `nexv audit verify`, `nexv audit checkpoint`, `nexv audit log --format <text\|jsonl\|sarif>` |
-| チーム同期・CI/CD | `nexv sync`, `nexv grant`, `nexv revoke`, `nexv members`, `nexv machine issue` |
+| チーム同期・CI/CD | `nexv relay <status\|set\|clear>`, `nexv sync`, `nexv grant`, `nexv revoke`, `nexv members`, `nexv machine issue` |
 | 中継サーバー・Linux | `nexv serve --data <dir>`, `nexv unlock --ttl <秒>` / `nexv lock` |
+
+## 無料クラウド中継 & セルフホスト (`v1.2.0`)
+
+既定では完全にローカルオフラインで動作します。クラウド同期を使いたい場合は `nexv relay set --free`（または `--url https://relay.rfaturriza.my.id` / `NEXV_SYNC_URL`）で Cloudflare Workers + Durable Objects (SQLite) 製ゼロ知識リレーを任意で有効化できます（Edge WAF 保護付き Free 枠：`120 req/分/IP`、最大パケット `4 MiB`、環境あたり `250` コミット=`nexv vault compact` で 1 チェックポイントへ圧縮可能、`5 MiB`/環境、`64` 招待/環境、`100k req/日`）。セルフホストは [`cloud/cf-relay/`](../../cloud/cf-relay/README.md) (`npx cf deploy`) または `nexv serve` を利用できます。
 
 ## 運用上の注意点と英語詳細ドキュメント
 
 - `6` バイト未満の値は誤検知を防ぐためリダクション対象外となり、`set`/`import` 時に `stderr` に警告が出ます。
 - APFS/ZFS/Btrfs のスナップショットや SSD ウェアレベリングにより、`--shred` 前のブロックがストレージ上に残る場合があります。
-- 詳細リファレンス: [`CLI-REFERENCE.md`](../CLI-REFERENCE.md) / [`DEPLOYMENT-AND-CICD.md`](../DEPLOYMENT-AND-CICD.md) / [`SECURITY-WHITEPAPER.md`](../SECURITY-WHITEPAPER.md) / [`SECURITY.md`](../../SECURITY.md)
+- 詳細リファレンス: [`CLI-REFERENCE.md`](../CLI-REFERENCE.md) / [`DEPLOYMENT-AND-CICD.md`](../DEPLOYMENT-AND-CICD.md) / [`PRO-TIER-ARCHITECTURE.md`](../PRO-TIER-ARCHITECTURE.md) / [`SECURITY-WHITEPAPER.md`](../SECURITY-WHITEPAPER.md) / [`SECURITY.md`](../../SECURITY.md)
 
 ## ライセンス
 

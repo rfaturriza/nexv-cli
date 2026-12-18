@@ -3,7 +3,12 @@ name = "nexv-runner"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
-publish.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+keywords.workspace = true
+categories.workspace = true
+description = "Zero-residue child process secret injection and cross-chunk DFA stream redactor for NEXV"
 
 [dependencies]
 anyhow.workspace = true

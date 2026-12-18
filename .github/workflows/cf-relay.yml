@@ -1,0 +1,90 @@
+name: Cloudflare Relay CI & Live Smoke
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "cloud/cf-relay/**"
+      - ".github/workflows/cf-relay.yml"
+      - "crates/nexv-crypto/tests/fixtures/nist_fips_203_204_kat.json"
+  pull_request:
+    paths:
+      - "cloud/cf-relay/**"
+      - ".github/workflows/cf-relay.yml"
+      - "crates/nexv-crypto/tests/fixtures/nist_fips_203_204_kat.json"
+  schedule:
+    - cron: "0 4 * * *"
+  workflow_dispatch:
+    inputs:
+      run_live_smoke:
+        description: "Run live Cloudflare sync, compaction, and GitHub OIDC Policy Gate smoke tests"
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  cf-relay-test:
+    name: Cloudflare Relay Tests (workerd)
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: cloud/cf-relay
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: cloud/cf-relay/package-lock.json
+      - run: npm ci
+      - run: npm run check
+      - run: npm test
+
+  relay-health-probe:
+    name: Probe Hosted Free-Tier Relay & Edge WAF
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check /healthz JSON and Edge WAF 403
+        run: |
+          BODY=$(curl -fsS https://relay.rfaturriza.my.id/healthz)
+          echo "$BODY"
+          echo "$BODY" | python3 -c '
+          import json, sys
+          d = json.load(sys.stdin)
+          assert d.get("status") == "ok", d
+          assert d.get("protocol") == "v2-pq-hybrid", d
+          '
+          STATUS=$(curl -s -o /dev/null -w "%{http_code}" https://relay.rfaturriza.my.id/wp-login.php)
+          echo "WAF scanner status: $STATUS"
+          test "$STATUS" = "403"
+
+  live-oidc-and-sync-smoke:
+    name: Live Relay & GitHub OIDC Policy Gate Smoke
+    if: github.event_name == 'workflow_dispatch' && inputs.run_live_smoke == true
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Linux D-Bus dev headers
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libdbus-1-dev pkg-config
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Run live sync & compaction smoke against relay.rfaturriza.my.id
+        env:
+          NEXV_LIVE_RELAY_URL: https://relay.rfaturriza.my.id
+        run: cargo test -p nexv-cli --locked live_relay_smoke -- --ignored --nocapture
+      - name: Run live GitHub Actions OIDC Policy Gate smoke against relay.rfaturriza.my.id
+        env:
+          NEXV_LIVE_RELAY_URL: https://relay.rfaturriza.my.id
+          NEXV_OIDC_AUDIENCE: https://relay.rfaturriza.my.id
+        run: cargo test -p nexv-cli --locked live_oidc_policy_gate_smoke -- --ignored --nocapture

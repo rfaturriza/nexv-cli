@@ -63,18 +63,22 @@ nexv vault upgrade --pq          # 기존 v1 볼트를 항목 재암호화 없�
 
 | 분류 | 주요 명령 |
 | --- | --- |
-| 초기화 · PQ 전환 · 복구 | `nexv init`, `nexv device show`, `nexv device pair`, `nexv vault status`, `nexv vault upgrade --pq [--rotate-dek]`, `nexv recovery generate/restore` |
+| 초기화 · PQ 전환 · 복구 | `nexv init`, `nexv doctor`, `nexv device show`, `nexv device pair`, `nexv vault status`, `nexv vault upgrade --pq [--rotate-dek]`, `nexv vault compact`, `nexv recovery generate/restore` |
 | 시크릿 관리 | `nexv set`, `nexv get`, `nexv list`, `nexv rm`, `nexv import --shred` |
 | 실행 · 가드 | `nexv run -- <cmd>`, `nexv agent guard --install`, `nexv agent allow/deny` |
 | 감사 | `nexv audit verify`, `nexv audit checkpoint`, `nexv audit log --format <text\|jsonl\|sarif>` |
-| 팀 동기화 · CI/CD | `nexv sync`, `nexv grant`, `nexv revoke`, `nexv members`, `nexv machine issue` |
+| 팀 동기화 · CI/CD | `nexv relay <status\|set\|clear>`, `nexv sync`, `nexv grant`, `nexv revoke`, `nexv members`, `nexv machine issue` |
 | 릴레이 · Linux | `nexv serve --data <dir>`, `nexv unlock --ttl <초>` / `nexv lock` |
+
+## 무료 클라우드 릴레이 및 셀프 호스팅 (`v1.2.0`)
+
+기본 동작은 100% 로컬 오프라인입니다. 서버 구축 없이 팀 동기화를 원할 경우 `nexv relay set --free` 또는 `--url https://relay.rfaturriza.my.id`를 선택해 Cloudflare Workers + Durable Objects(SQLite) 무료 영지식 릴레이를 사용할 수 있습니다(Edge WAF 보호, 무료 할당량: `120 req/분/IP`, 최대 패킷 `4 MiB`, 환경당 커밋 `250`개—`nexv vault compact`로 1개 체크포인트 압축 가능, 저장 공간 `5 MiB`/환경, 초대 `64`개/환경, 일 `100k req`). [`cloud/cf-relay/`](../../cloud/cf-relay/README.md)(`npx cf deploy`) 또는 `nexv serve`로 자체 호스팅도 가능합니다.
 
 ## 운영 유의사항 및 영문 상세 문서
 
 - 오탐 방지를 위해 `6`바이트 미만 시크릿은 마스킹되지 않으며 `set`/`import` 시 `stderr`로 경고를 출력합니다.
 - APFS/ZFS/Btrfs 스냅샷 및 SSD 웨어 레벨링으로 인해 `--shred` 이전 데이터가 블록 수준에 남아 있을 수 있습니다.
-- 상세 문서: [`CLI-REFERENCE.md`](../CLI-REFERENCE.md) · [`DEPLOYMENT-AND-CICD.md`](../DEPLOYMENT-AND-CICD.md) · [`SECURITY-WHITEPAPER.md`](../SECURITY-WHITEPAPER.md) · [`SECURITY.md`](../../SECURITY.md)
+- 상세 문서: [`CLI-REFERENCE.md`](../CLI-REFERENCE.md) · [`DEPLOYMENT-AND-CICD.md`](../DEPLOYMENT-AND-CICD.md) · [`PRO-TIER-ARCHITECTURE.md`](../PRO-TIER-ARCHITECTURE.md) · [`SECURITY-WHITEPAPER.md`](../SECURITY-WHITEPAPER.md) · [`SECURITY.md`](../../SECURITY.md)
 
 ## 라이선스
 

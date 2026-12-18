@@ -63,17 +63,21 @@ nexv vault upgrade --pq          # ترقية خزنة v1 إلى v2-pq-hybrid د
 
 | الفئة | الأوامر الرئيسية |
 | --- | --- |
-| التهيئة والترقية والأجهزة | `nexv init`, `nexv device show`, `nexv device pair`, `nexv vault status`, `nexv vault upgrade --pq [--rotate-dek]`, `nexv recovery generate/restore` |
+| التهيئة والترقية والأجهزة | `nexv init`, `nexv doctor`, `nexv device show`, `nexv device pair`, `nexv vault status`, `nexv vault upgrade --pq [--rotate-dek]`, `nexv vault compact`, `nexv recovery generate/restore` |
 | الأسرار | `nexv set`, `nexv get`, `nexv list`, `nexv rm`, `nexv import --shred` |
 | التشغيل والوكلاء | `nexv run -- <cmd>`, `nexv agent guard --install`, `nexv agent allow/deny` |
-| التدقيق والفريق | `nexv audit verify/checkpoint/log`, `nexv sync`, `nexv grant`, `nexv revoke`, `nexv members`, `nexv machine issue` |
+| التدقيق والفريق | `nexv audit verify/checkpoint/log`, `nexv relay <status\|set\|clear>`, `nexv sync`, `nexv grant`, `nexv revoke`, `nexv members`, `nexv machine issue` |
 | المُرحّل ولينكس | `nexv serve --data <dir>`, `nexv unlock --ttl <sec>` / `nexv lock` |
+
+## المُرحّل السحابي المجاني والاستضافة الذاتية (`v1.2.0`)
+
+يبقى الوضع المحلي دون اتصال هو الإعداد الافتراضي. وللمزامنة المشفّرة بين الأجهزة اختيارياً دون إعداد خادم، نفّذ `nexv relay set --free` أو استخدم `--url https://relay.rfaturriza.my.id` عبر Cloudflare Workers + Durable Objects (SQLite) المحمي بجدار WAF (`120 طلب/دقيقة/IP`، حد الحزمة `4 MiB`، و`250` التزاماً لكل بيئة قابلة للضغط عبر `nexv vault compact`، و`5 MiB`/بيئة، و`64` دعوة/بيئة، و`100k طلب/يوم`). كما تتوفر الاستضافة الذاتية عبر [`cloud/cf-relay/`](../../cloud/cf-relay/README.md) (`npx cf deploy`) أو `nexv serve`.
 
 ## ملاحظات تشغيلية والمراجع الكاملة (بالإنجليزية)
 
 - القيم الأقصر من `6` بايت لا تُنقّح لتجنب الإيجابيات الكاذبة (يُطبع تنبيه على `stderr` عند `set`/`import`).
 - أنظمة الملفات Copy-on-Write (APFS/ZFS/Btrfs) وأقراص SSD قد تحتفظ بكتل قديمة في اللقطات بعد `--shred`.
-- التوثيق الإنجليزي الكامل: [`CLI-REFERENCE.md`](../CLI-REFERENCE.md) · [`DEPLOYMENT-AND-CICD.md`](../DEPLOYMENT-AND-CICD.md) · [`SECURITY-WHITEPAPER.md`](../SECURITY-WHITEPAPER.md) · [`SECURITY.md`](../../SECURITY.md)
+- التوثيق الإنجليزي الكامل: [`CLI-REFERENCE.md`](../CLI-REFERENCE.md) · [`DEPLOYMENT-AND-CICD.md`](../DEPLOYMENT-AND-CICD.md) · [`PRO-TIER-ARCHITECTURE.md`](../PRO-TIER-ARCHITECTURE.md) · [`SECURITY-WHITEPAPER.md`](../SECURITY-WHITEPAPER.md) · [`SECURITY.md`](../../SECURITY.md)
 
 ## الترخيص
 

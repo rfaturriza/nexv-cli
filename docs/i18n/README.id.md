@@ -110,7 +110,9 @@ nexv vault upgrade --pq
 | `nexv agent guard --install` | Memasang hook fail-closed untuk Claude Code, Codex, Cursor, & Antigravity |
 | `nexv agent allow/deny -- <CMD>` | Mengelola whitelist digest `argv` perintah yang boleh dijalankan agen AI |
 | `nexv audit verify` / `checkpoint` / `log` | Memverifikasi rantai BLAKE3+Ed25519+ML-DSA-65, membuat checkpoint hybrid PQ, & mengekspor log |
-| `nexv vault status` / `upgrade --pq` | Melihat status `alg_suite` & meningkatkan DEK vault `v1` ke `v2-pq-hybrid` di tempat (`--rotate-dek`) |
+| `nexv doctor` | Memeriksa keyring, rantai audit, hook AI agent, status vault PQ, & kesehatan relay |
+| `nexv relay <status\|set\|clear>` | Mengatur `sync_url` opt-in di `nexv.toml` (`--free` untuk `relay.rfaturriza.my.id`) |
+| `nexv vault status` / `upgrade --pq` / `compact` | Cek `alg_suite`, upgrade DEK ke `v2-pq-hybrid`, & padatkan riwayat relay ke 1 checkpoint |
 | `nexv recovery generate/restore` | Membuat atau memulihkan backup offline terenkripsi Argon2id |
 | `nexv device show` / `pair` | Menampilkan fingerprint hybrid perangkat atau pairing hybrid X25519+ML-KEM-768 via kode 10 menit |
 | `nexv grant` / `revoke` / `members` | Mengelola anggota tim (`admin`/`viewer`/`injector`) & merotasi DEK saat revoke |
@@ -119,15 +121,17 @@ nexv vault upgrade --pq
 | `nexv serve --data <DIR>` | Menjalankan relay sinkronisasi multi-thread dengan `/healthz` & rate limiting |
 | `nexv unlock` / `lock` *(Linux)* | Cache sesi `linux-keyutils` berbatas TTL (`1..=3600` detik) untuk server headless |
 
-## Sinkronisasi Tim, CI/CD OIDC & Relay Mandiri
+## Sinkronisasi Tim, Cloud Free Tier, CI/CD OIDC & Relay Mandiri
+
+> **Relay Zero-Knowledge Gratis (`https://relay.rfaturriza.my.id`)**: Mode offline lokal tetap menjadi default. Jika ingin sinkronisasi multi-perangkat tanpa menyiapkan server, aktifkan secara opt-in via `nexv relay set --free` atau `--url https://relay.rfaturriza.my.id` (berjalan di Cloudflare Workers + Durable Objects SQLite dengan WAF edge; batas Free Tier: `120 req/menit/IP`, paket maks `4 MiB`, `250` commit/env via `nexv vault compact`, `5 MiB`/env, `64` undangan/env, `100k req/hari`).
 
 ```sh
 # Terbitkan mesin CI yang terkunci ke klaim OIDC GitHub Actions
-nexv --env prod --url https://relay.example.com machine issue gh-prod \
+nexv --env prod --url https://relay.rfaturriza.my.id machine issue gh-prod \
   --ttl 3600 \
   --oidc-issuer https://token.actions.githubusercontent.com \
   --oidc-subject "repo:rfaturriza/nexv-cli:environment:prod" \
-  --oidc-audience "https://relay.example.com" | gh secret set NEXV_MACHINE --env prod
+  --oidc-audience "https://relay.rfaturriza.my.id" | gh secret set NEXV_MACHINE --env prod
 ```
 
 ```yaml
@@ -140,11 +144,11 @@ steps:
   - run: nexv --env prod run -- ./deploy.sh
     env:
       NEXV_MACHINE: ${{ secrets.NEXV_MACHINE }}
-      NEXV_SYNC_URL: https://relay.example.com
-      NEXV_OIDC_AUDIENCE: https://relay.example.com
+      NEXV_SYNC_URL: https://relay.rfaturriza.my.id
+      NEXV_OIDC_AUDIENCE: https://relay.rfaturriza.my.id
 ```
 
-Mendukung juga autentikasi JWT HashiCorp Vault (`NEXV_OIDC_VAULT_URL`, `NEXV_OIDC_ROLE`, `NEXV_OIDC_PATH`), GitLab CI / Kubernetes (`NEXV_OIDC_TOKEN` / `NEXV_OIDC_TOKEN_FILE`), serta self-hosting relay via [`Dockerfile`](../../Dockerfile), [`deploy/nexv-relay.service`](../../deploy/nexv-relay.service), dan [`deploy/Caddyfile.example`](../../deploy/Caddyfile.example).
+Mendukung juga autentikasi JWT HashiCorp Vault (`NEXV_OIDC_VAULT_URL`, `NEXV_OIDC_ROLE`, `NEXV_OIDC_PATH`), GitLab CI / Kubernetes (`NEXV_OIDC_TOKEN` / `NEXV_OIDC_TOKEN_FILE`), serta self-hosting relay via [`cloud/cf-relay/`](../../cloud/cf-relay/README.md) (`npx cf deploy`), [`Dockerfile`](../../Dockerfile), [`deploy/nexv-relay.service`](../../deploy/nexv-relay.service), dan [`deploy/Caddyfile.example`](../../deploy/Caddyfile.example).
 
 ## Catatan Operasional & Referensi Lanjutan
 
@@ -153,6 +157,7 @@ Mendukung juga autentikasi JWT HashiCorp Vault (`NEXV_OIDC_VAULT_URL`, `NEXV_OID
 - **Dokumentasi Lengkap (Bahasa Inggris)**:
   - [Referensi Lengkap CLI & Env (`CLI-REFERENCE.md`)](../CLI-REFERENCE.md)
   - [Panduan Deployment & CI/CD (`DEPLOYMENT-AND-CICD.md`)](../DEPLOYMENT-AND-CICD.md)
+  - [Arsitektur Pro Tier Zero-Knowledge (`PRO-TIER-ARCHITECTURE.md`)](../PRO-TIER-ARCHITECTURE.md)
   - [Whitepaper Kriptografi & Arsitektur (`SECURITY-WHITEPAPER.md`)](../SECURITY-WHITEPAPER.md)
   - [Kebijakan Keamanan (`SECURITY.md`)](../../SECURITY.md)
 

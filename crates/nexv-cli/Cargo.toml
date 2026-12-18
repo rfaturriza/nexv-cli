@@ -8,7 +8,8 @@ repository.workspace = true
 homepage.workspace = true
 description.workspace = true
 readme.workspace = true
-publish.workspace = true
+keywords.workspace = true
+categories.workspace = true
 
 [[bin]]
 name = "nexv"
@@ -31,7 +32,6 @@ serde.workspace = true
 serde_json.workspace = true
 time.workspace = true
 zeroize.workspace = true
-
 
 [dev-dependencies]
 tempfile.workspace = true

@@ -63,17 +63,21 @@ nexv vault upgrade --pq          # Migra cofre v1 para v2-pq-hybrid sem recifrar
 
 | Grupo | Comandos Principais |
 | --- | --- |
-| Inicialização, PQ & Dispositivos | `nexv init`, `nexv device show`, `nexv device pair`, `nexv vault status`, `nexv vault upgrade --pq [--rotate-dek]`, `nexv recovery generate/restore` |
+| Inicialização, PQ & Dispositivos | `nexv init`, `nexv doctor`, `nexv device show`, `nexv device pair`, `nexv vault status`, `nexv vault upgrade --pq [--rotate-dek]`, `nexv vault compact`, `nexv recovery generate/restore` |
 | Segredos | `nexv set`, `nexv get`, `nexv list`, `nexv rm`, `nexv import --shred` |
 | Execução & Agentes | `nexv run -- <cmd>`, `nexv agent guard --install`, `nexv agent allow/deny` |
-| Auditoria & Equipe | `nexv audit verify/checkpoint/log`, `nexv sync`, `nexv grant`, `nexv revoke`, `nexv members`, `nexv machine issue` |
+| Auditoria & Equipe | `nexv audit verify/checkpoint/log`, `nexv relay <status\|set\|clear>`, `nexv sync`, `nexv grant`, `nexv revoke`, `nexv members`, `nexv machine issue` |
 | Relay & Linux Headless | `nexv serve --data <dir>`, `nexv unlock --ttl <seg>` / `nexv lock` |
+
+## Relay Cloud Gratuito & Auto-Hospedagem (`v1.2.0`)
+
+O modo offline local continua sendo o padrão. Para sincronizar dispositivos sem subir servidor próprio, habilite de forma opt-in o relay zero-knowledge gratuito em Cloudflare Workers + Durable Objects (SQLite) com WAF na borda via `nexv relay set --free` ou `--url https://relay.rfaturriza.my.id` (`120 req/min/IP`, pacote máximo de `4 MiB`, `250` commits/ambiente compactáveis via `nexv vault compact`, `5 MiB`/ambiente, `64` convites/ambiente e `100k req/dia`). Auto-hospedagem disponível via [`cloud/cf-relay/`](../../cloud/cf-relay/README.md) (`npx cf deploy`) ou `nexv serve`.
 
 ## Observações & Documentação Completa (Inglês)
 
 - Segredos menores que `6` bytes não são censurados (aviso emitido no `stderr` durante `set`/`import`).
 - Snapshots Copy-on-Write (APFS/ZFS/Btrfs) e SSDs podem reter blocos antigos após `--shred`.
-- Referências técnicas completas: [`CLI-REFERENCE.md`](../CLI-REFERENCE.md) · [`DEPLOYMENT-AND-CICD.md`](../DEPLOYMENT-AND-CICD.md) · [`SECURITY-WHITEPAPER.md`](../SECURITY-WHITEPAPER.md) · [`SECURITY.md`](../../SECURITY.md)
+- Referências técnicas completas: [`CLI-REFERENCE.md`](../CLI-REFERENCE.md) · [`DEPLOYMENT-AND-CICD.md`](../DEPLOYMENT-AND-CICD.md) · [`PRO-TIER-ARCHITECTURE.md`](../PRO-TIER-ARCHITECTURE.md) · [`SECURITY-WHITEPAPER.md`](../SECURITY-WHITEPAPER.md) · [`SECURITY.md`](../../SECURITY.md)
 
 ## Licença
 

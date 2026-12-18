@@ -9,7 +9,7 @@ pub use snapshot::{Item, Member, OidcPolicy, Role, Snapshot, command_digest};
 mod dotenv;
 pub mod storage;
 
-pub use config::{Config, Scope, validate_env, validate_name};
+pub use config::{Config, FREE_RELAY_URL, Scope, validate_env, validate_name, validate_sync_url};
 pub use dotenv::{ImportFile, parse_dotenv};
 pub const MAX_ITEMS: usize = 256;
 pub const MAX_VALUE: usize = 64 * 1024;

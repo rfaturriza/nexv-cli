@@ -3,7 +3,12 @@ name = "nexv-vault"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
-publish.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+keywords.workspace = true
+categories.workspace = true
+description = "SQLite envelope-encrypted secret vault, RBAC snapshots, and schema validation for NEXV"
 
 [dependencies]
 anyhow.workspace = true

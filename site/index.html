@@ -41,7 +41,7 @@
           </svg>
           <span>NEXV</span>
         </a>
-        <a class="version-pill" href="https://github.com/rfaturriza/nexv-cli/releases/tag/v1.1.0" target="_blank" rel="noopener noreferrer">v1.1.0 PQ</a>
+        <a class="version-pill" href="https://github.com/rfaturriza/nexv-cli/releases/tag/v1.2.0" target="_blank" rel="noopener noreferrer">v1.2.0 PQ</a>
       </div>
 
       <nav aria-label="Primary navigation">
@@ -98,7 +98,7 @@
           </p>
 
           <div class="hero-ctas">
-            <a class="btn btn-primary" href="#install">Install nexv v1.1.0</a>
+            <a class="btn btn-primary" href="#install">Install nexv v1.2.0</a>
             <a class="btn btn-secondary" href="#architecture">Explore PQC Architecture</a>
           </div>
 
@@ -124,7 +124,14 @@
               <button id="tab-firewall" class="tab-btn" type="button" role="tab" aria-selected="false" aria-controls="panel-firewall" tabindex="-1">AI Firewall</button>
               <button id="tab-pqc" class="tab-btn" type="button" role="tab" aria-selected="false" aria-controls="panel-pqc" tabindex="-1">Post-Quantum</button>
               <button id="tab-oidc" class="tab-btn" type="button" role="tab" aria-selected="false" aria-controls="panel-oidc" tabindex="-1">OIDC CI/CD</button>
+              <button id="tab-v12" class="tab-btn" type="button" role="tab" aria-selected="false" aria-controls="panel-v12" tabindex="-1">Doctor &amp; Compact</button>
             </div>
+            <button id="replay-demo-btn" class="replay-btn" type="button" aria-label="Replay active terminal scenario">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                <polygon points="5 3 19 12 5 21 5 3"/>
+              </svg>
+              <span data-replay-label>Replay Demo</span>
+            </button>
           </div>
 
           <div id="panel-run" class="terminal-body" role="tabpanel" aria-labelledby="tab-run">
@@ -175,6 +182,16 @@
             <span class="term-line term-muted"># Relay enforces JWKS RS256/ES384 + exp/iss/sub/aud before commit sync</span>
             <span class="term-line"><span class="term-prompt">$</span> <span class="term-cmd">nexv --env prod run -- ./deploy.sh</span></span>
             <span class="term-line term-ok">Verified OIDC token &amp; dual-signed commits -&gt; zero disk trace</span>
+          </div>
+
+          <div id="panel-v12" class="terminal-body" role="tabpanel" aria-labelledby="tab-v12" hidden>
+            <span class="term-line"><span class="term-prompt">$</span> <span class="term-cmd">nexv relay set --free &amp;&amp; nexv doctor</span></span>
+            <span class="term-line">NEXV Doctor (v1.2.0, human) | Vault: v2-pq-hybrid (epoch 2)</span>
+            <span class="term-line term-ok">  Audit journal: OK (142 events, 2 hybrid PQ checkpoints)</span>
+            <span class="term-line term-ok">  Relay (https://relay.rfaturriza.my.id): ok (tier=free, 250 max commits)</span>
+            <span class="term-line">&nbsp;</span>
+            <span class="term-line"><span class="term-prompt">$</span> <span class="term-cmd">nexv vault compact</span></span>
+            <span class="term-line term-ok">Compacted dev at rev 210 (pruned prior history to 1 owner-signed checkpoint)</span>
           </div>
         </div>
       </div>
@@ -430,7 +447,7 @@
           <span class="section-kicker">Verified Release Numbers</span>
           <h2 class="section-title">Measured performance &amp; security posture</h2>
           <p class="section-subtitle">
-            All metrics below come directly from <code>cargo test --release --workspace --locked -- --nocapture</code> on <code>v1.1.0</code> (Apple Silicon) and release pipeline verification—not synthetic estimates.
+            All metrics below come directly from <code>cargo test --release --workspace --locked -- --nocapture</code> on Apple Silicon and release gate verification—not synthetic estimates.
           </p>
         </div>
 
@@ -498,13 +515,13 @@
 
         <div class="table-scroll reveal-item">
           <table class="compare-table">
-            <caption class="sr-only">Capability comparison between Plaintext .env files, Hosted Secret SaaS, and NEXV CLI v1.1.0</caption>
+            <caption class="sr-only">Capability comparison between Plaintext .env files, Hosted Secret SaaS, and NEXV CLI v1.2.0</caption>
             <thead>
               <tr>
                 <th scope="col">Security &amp; Operations Capability</th>
                 <th scope="col">Plaintext <code>.env</code></th>
                 <th scope="col">Hosted SaaS CLI</th>
-                <th scope="col" class="col-nexv">NEXV CLI v1.1.0</th>
+                <th scope="col" class="col-nexv">NEXV CLI v1.2.0</th>
               </tr>
             </thead>
             <tbody>
@@ -554,7 +571,7 @@
       <div class="container">
         <div class="section-header">
           <span class="section-kicker">Cross-Platform Distribution</span>
-          <h2 class="section-title">Install NEXV v1.1.0 anywhere</h2>
+          <h2 class="section-title">Install NEXV v1.2.0 anywhere</h2>
           <p class="section-subtitle">
             Available as signed macOS Universal binaries, static Linux musl tarballs/<code>.deb</code>/<code>.rpm</code>, Windows MSVC builds, GitHub Action, or source compilation with <code>--locked</code>.
           </p>
@@ -599,17 +616,17 @@ winget install rfaturriza.nexv</code></pre>
           <div id="ip-linux" class="install-panel" role="tabpanel" aria-labelledby="it-linux" hidden>
             <div class="code-block-wrap">
               <pre id="code-linux"><code># Debian / Ubuntu (amd64 shown; arm64 also published)
-curl -fsSLO https://github.com/rfaturriza/nexv-cli/releases/download/v1.1.0/nexv_1.1.0_amd64.deb
-sudo dpkg -i nexv_1.1.0_amd64.deb
+curl -fsSLO https://github.com/rfaturriza/nexv-cli/releases/download/v1.2.0/nexv_1.2.0_amd64.deb
+sudo dpkg -i nexv_1.2.0_amd64.deb
 
 # RHEL / Fedora
-curl -fsSLO https://github.com/rfaturriza/nexv-cli/releases/download/v1.1.0/nexv-1.1.0-1.amd64.rpm
-sudo rpm -Uvh nexv-1.1.0-1.amd64.rpm</code></pre>
+curl -fsSLO https://github.com/rfaturriza/nexv-cli/releases/download/v1.2.0/nexv-1.2.0-1.amd64.rpm
+sudo rpm -Uvh nexv-1.2.0-1.amd64.rpm</code></pre>
               <button class="copy-btn" type="button" data-copy-target="code-linux" aria-label="Copy Linux package commands">
                 <span data-copy-label>Copy</span>
               </button>
             </div>
-            <p class="install-note">All Linux release binaries are statically linked musl executables built in <a href="https://github.com/rfaturriza/nexv-cli/releases/tag/v1.1.0" target="_blank" rel="noopener noreferrer">v1.1.0 GitHub Releases</a>.</p>
+            <p class="install-note">All Linux release binaries are statically linked musl executables built in <a href="https://github.com/rfaturriza/nexv-cli/releases/tag/v1.2.0" target="_blank" rel="noopener noreferrer">v1.2.0 GitHub Releases</a>.</p>
           </div>
 
           <div id="ip-ci" class="install-panel" role="tabpanel" aria-labelledby="it-ci" hidden>
@@ -636,20 +653,20 @@ steps:
           <div id="ip-cloud" class="install-panel" role="tabpanel" aria-labelledby="it-cloud" hidden>
             <div class="code-block-wrap">
               <pre id="code-cloud"><code>curl -fsS https://relay.rfaturriza.my.id/healthz
-export NEXV_SYNC_URL=https://relay.rfaturriza.my.id
-
+nexv relay set --free
+nexv doctor
 nexv sync
-nexv device pair</code></pre>
+nexv vault compact</code></pre>
               <button class="copy-btn" type="button" data-copy-target="code-cloud" aria-label="Copy Free-Tier Cloud Sync commands">
                 <span data-copy-label>Copy</span>
               </button>
             </div>
-            <p class="install-note">Opt-in hosted zero-knowledge relay on Cloudflare Workers + Durable Objects (SQLite); local offline mode stays the default. Free-Tier quotas: <code>120 req/min/IP</code>, <code>4 MiB</code> max packet, <code>250</code> commits/env, <code>5 MiB</code> storage/env, <code>64</code> invites/env, and <code>100k req/day</code> Workers Free plan. Prefer self-hosting? Deploy <a href="https://github.com/rfaturriza/nexv-cli/tree/main/cloud/cf-relay" target="_blank" rel="noopener noreferrer"><code>cloud/cf-relay/</code></a> or <code>nexv serve</code>.</p>
+            <p class="install-note">Opt-in hosted zero-knowledge relay on Cloudflare Workers + Durable Objects (SQLite) + Edge WAF; local offline mode stays the default. Free-Tier quotas: <code>120 req/min/IP</code>, <code>4 MiB</code> max packet, <code>250</code> commits/env (squashable via <code>nexv vault compact</code>), <code>5 MiB</code> storage/env, <code>64</code> invites/env, and <code>100k req/day</code> Workers Free plan. Prefer self-hosting? Deploy <a href="https://github.com/rfaturriza/nexv-cli/tree/main/cloud/cf-relay" target="_blank" rel="noopener noreferrer"><code>cloud/cf-relay/</code></a> or <code>nexv serve</code>.</p>
           </div>
 
           <div id="ip-cargo" class="install-panel" role="tabpanel" aria-labelledby="it-cargo" hidden>
             <div class="code-block-wrap">
-              <pre id="code-cargo"><code>git clone --branch v1.1.0 https://github.com/rfaturriza/nexv-cli.git
+              <pre id="code-cargo"><code>git clone --branch v1.2.0 https://github.com/rfaturriza/nexv-cli.git
 cd nexv-cli
 cargo install --path crates/nexv-cli --locked --force</code></pre>
               <button class="copy-btn" type="button" data-copy-target="code-cargo" aria-label="Copy Cargo source build commands">
@@ -672,6 +689,62 @@ sha256sum -c SHA256SUMS.txt --ignore-missing</code></pre>
             </div>
             <p class="install-note">SLSA Level 3 provenance (<code>nexv-slsa3.intoto.jsonl</code>) is also attached to every release tag.</p>
           </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="cloud-tiers" class="section">
+      <div class="container">
+        <div class="section-header">
+          <span class="section-kicker">Zero-Knowledge Relay Tiers</span>
+          <h2 class="section-title">Start offline, sync free at the edge, or scale without exposing keys</h2>
+          <p class="section-subtitle">
+            Cloudflare Workers + Durable Objects + D1 quotas are keyed solely on your opaque 64-hex <code>project_id</code>—never plaintext secret names, DEKs, or personal accounts.
+          </p>
+        </div>
+
+        <div class="tier-grid">
+          <article class="tier-card reveal-item">
+            <div class="tier-header">
+              <h3>Local Offline</h3>
+              <span class="tier-price">$0 · Default</span>
+            </div>
+            <p class="tier-desc">Zero network dependencies. Runs entirely on your workstation or CI runner.</p>
+            <ul class="tier-list">
+              <li>Unlimited secrets, revisions, and environments in <code>vault.sqlite</code></li>
+              <li><code>v2-pq-hybrid</code> wrapping + <code>Ed25519 + ML-DSA-65</code> checkpoints</li>
+              <li>AI coding agent hooks + streaming DFA redaction built in</li>
+            </ul>
+            <div class="tier-cta"><a class="btn btn-secondary btn-sm" href="#install">Quickstart CLI</a></div>
+          </article>
+
+          <article class="tier-card tier-card--featured reveal-item">
+            <div class="tier-header">
+              <h3>Hosted Free Tier</h3>
+              <span class="tier-price">$0 · relay.rfaturriza.my.id</span>
+            </div>
+            <p class="tier-desc">Opt-in serverless zero-knowledge sync on Cloudflare Workers + DO SQLite + Edge WAF.</p>
+            <ul class="tier-list">
+              <li><code>250</code> commits &amp; <code>5 MiB</code> per <code>(project, env)</code> scope</li>
+              <li>Squash history anytime with <code>nexv vault compact</code></li>
+              <li><code>120 req/min/IP</code>, <code>4 MiB</code> packets, full OIDC JWKS Policy Gate</li>
+            </ul>
+            <div class="tier-cta"><a class="btn btn-primary btn-sm" href="#install">Configure Cloud Sync</a></div>
+          </article>
+
+          <article class="tier-card reveal-item">
+            <div class="tier-header">
+              <h3>Pro / Team &amp; Self-Hosted</h3>
+              <span class="tier-price">D1 + Stripe Ready</span>
+            </div>
+            <p class="tier-desc">Expanded per-project D1 entitlements or self-hostable Cloudflare &amp; <code>nexv serve</code> deployments.</p>
+            <ul class="tier-list">
+              <li>Pro: <code>5,000</code> commits &amp; <code>50 MiB</code> · Team: <code>25,000</code> commits &amp; <code>250 MiB</code></li>
+              <li>Verified Stripe HMAC-SHA256 webhook upgrades by <code>project_id</code></li>
+              <li>Full source in <code>cloud/cf-relay/</code> &amp; Docker <code>nexv serve</code></li>
+            </ul>
+            <div class="tier-cta"><a class="btn btn-secondary btn-sm" href="https://github.com/rfaturriza/nexv-cli/blob/main/docs/PRO-TIER-ARCHITECTURE.md" target="_blank" rel="noopener noreferrer">Read Pro Architecture &rarr;</a></div>
+          </article>
         </div>
       </div>
     </section>
@@ -710,7 +783,7 @@ sha256sum -c SHA256SUMS.txt --ignore-missing</code></pre>
         </div>
 
         <div class="lang-hub reveal-item">
-          <h3>Localized Guides (v1.1.0)</h3>
+          <h3>Localized Guides (v1.2.0)</h3>
           <ul class="lang-list">
             <li><a class="lang-pill" lang="en" href="https://github.com/rfaturriza/nexv-cli/blob/main/README.md" target="_blank" rel="noopener noreferrer">English</a></li>
             <li><a class="lang-pill" lang="id" href="https://github.com/rfaturriza/nexv-cli/blob/main/docs/i18n/README.id.md" target="_blank" rel="noopener noreferrer">Bahasa Indonesia</a></li>
@@ -737,7 +810,7 @@ sha256sum -c SHA256SUMS.txt --ignore-missing</code></pre>
         </a>
         <ul class="footer-links">
           <li><a href="https://github.com/rfaturriza/nexv-cli" target="_blank" rel="noopener noreferrer">Repository</a></li>
-          <li><a href="https://github.com/rfaturriza/nexv-cli/releases/tag/v1.1.0" target="_blank" rel="noopener noreferrer">Releases (v1.1.0)</a></li>
+          <li><a href="https://github.com/rfaturriza/nexv-cli/releases/tag/v1.2.0" target="_blank" rel="noopener noreferrer">Releases (v1.2.0)</a></li>
           <li><a href="https://github.com/rfaturriza/nexv-cli/blob/main/SECURITY.md" target="_blank" rel="noopener noreferrer">Security</a></li>
           <li><a href="https://github.com/rfaturriza/nexv-cli/blob/main/LICENSE-MIT" target="_blank" rel="noopener noreferrer">MIT License</a></li>
           <li><a href="https://github.com/rfaturriza/nexv-cli/blob/main/LICENSE-APACHE" target="_blank" rel="noopener noreferrer">Apache-2.0 License</a></li>
@@ -745,7 +818,7 @@ sha256sum -c SHA256SUMS.txt --ignore-missing</code></pre>
       </div>
       <div class="footer-meta">
         <span>Dual-licensed under MIT OR Apache-2.0. Built in Rust for zero plaintext secret hygiene.</span>
-        <span>Latest release tag: <code>v1.1.0</code></span>
+        <span>Latest release tag: <code>v1.2.0</code></span>
       </div>
     </div>
   </footer>

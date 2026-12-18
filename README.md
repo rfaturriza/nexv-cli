@@ -30,7 +30,7 @@ flowchart LR
 
 ## Measured Release SLAs
 
-Measured in `--release` on Apple Silicon (macOS, `v1.1.0`):
+Measured in `--release` on Apple Silicon (macOS, verified identically on `v1.1.0` & `v1.2.0`):
 
 - **Stream redaction throughput (20 distinct 32-byte secrets, 32 MiB stream)**: `1388.82 MB/s` against `>= 500 MB/s` SLA.
 - **Local `nexv run` execution overhead (20-run average)**: `5.40 ms` against `< 10 ms` SLA.
@@ -86,18 +86,21 @@ nexv audit verify
 nexv audit checkpoint
 nexv audit log --format jsonl
 
-# 7. Inspect envelope suite or upgrade an existing v1 vault in place to v2-pq-hybrid
+# 7. Inspect envelope suite, upgrade v1 vault, or run full diagnostics
 nexv vault status
 nexv vault upgrade --pq
+nexv doctor
 ```
 
 ## Team Sync, Pairing & CI/CD OIDC
 
-> **Hosted Free-Tier Zero-Knowledge Relay (`https://relay.rfaturriza.my.id`)**: Local offline mode remains the default (`nexv init`, `nexv set`, `nexv run` need no network). When you want encrypted multi-device sync without running a server first, point `--url` or `NEXV_SYNC_URL` to `https://relay.rfaturriza.my.id` (hosted on Cloudflare Workers + Durable Objects SQLite with full `v2-pq-hybrid` + OIDC JWKS parity; Free-Tier quotas: `120 req/min/IP`, `4 MiB` max packet, `250` commits/env, `5 MiB` storage/env, `64` invites/env, `100k req/day` platform allowance).
+> **Hosted Free-Tier Zero-Knowledge Relay (`https://relay.rfaturriza.my.id`)**: Local offline mode remains the default (`nexv init`, `nexv set`, `nexv run` need no network). When you want encrypted multi-device sync without running a server first, run `nexv relay set --free` (saves `sync_url` opt-in inside `nexv.toml`) or pass `--url` / `NEXV_SYNC_URL`. Guardrails: Edge WAF (`403` on non-API routes), `120 req/min/IP`, `4 MiB` max packet, `250` commits/env (squash anytime via `nexv vault compact`), `5 MiB` storage/env, `64` invites/env, and `100k req/day` platform allowance — with D1-backed Pro/Team quotas ready in [`docs/PRO-TIER-ARCHITECTURE.md`](docs/PRO-TIER-ARCHITECTURE.md).
 
 ```sh
-# Opt in to the hosted Free-Tier zero-knowledge relay (or replace URL with your self-hosted relay)
-export NEXV_SYNC_URL=https://relay.rfaturriza.my.id
+# Opt in to the hosted Free-Tier zero-knowledge relay and verify health/quotas
+nexv relay set --free
+nexv relay status
+nexv sync
 
 # Or run your own self-hosted relay behind a TLS reverse proxy (Caddy/Nginx)
 nexv serve --bind 127.0.0.1:7474 --workers 4 --rate-limit 120 --data /var/lib/nexv
@@ -108,8 +111,9 @@ nexv --url https://relay.rfaturriza.my.id device pair
 # On an admin device, grant access after verifying fingerprint out of band
 nexv --env prod --url https://relay.rfaturriza.my.id grant alice --code <CODE> --fingerprint <FP> --role injector
 
-# Revoke a member and rotate the environment DEK locally + push epoch bump
+# Revoke a member (rotates DEK locally + bumps epoch) and optionally squash relay history
 nexv --env prod --url https://relay.rfaturriza.my.id revoke alice
+nexv --env prod vault compact
 ```
 
 ### GitHub Actions & GitLab CI (Zero-Knowledge OIDC Policy Gate)
@@ -146,6 +150,8 @@ NEXV also supports HashiCorp Vault JWT auth via `NEXV_OIDC_VAULT_URL`, `NEXV_OID
 
 - Full CLI & Environment Reference: [`docs/CLI-REFERENCE.md`](docs/CLI-REFERENCE.md)
 - Relay Deployment, Team RBAC & CI/CD OIDC Guide: [`docs/DEPLOYMENT-AND-CICD.md`](docs/DEPLOYMENT-AND-CICD.md)
+- Zero-Knowledge Pro & Team Tier Architecture: [`docs/PRO-TIER-ARCHITECTURE.md`](docs/PRO-TIER-ARCHITECTURE.md)
+- Launch Checklist & Community Drafts: [`docs/LAUNCH-PLAYBOOK.md`](docs/LAUNCH-PLAYBOOK.md)
 - Cryptographic & Systems Whitepaper: [`docs/SECURITY-WHITEPAPER.md`](docs/SECURITY-WHITEPAPER.md)
 - Vulnerability Reporting & Threat Model: [`SECURITY.md`](SECURITY.md)
 

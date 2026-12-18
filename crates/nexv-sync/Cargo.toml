@@ -3,7 +3,12 @@ name = "nexv-sync"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
-publish.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+keywords.workspace = true
+categories.workspace = true
+description = "Zero-knowledge signed commit sync client, SQLite relay, and OIDC JWKS verifier for NEXV"
 
 [dependencies]
 anyhow.workspace = true
