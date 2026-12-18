@@ -119,6 +119,7 @@ jobs:
         env:
           CC_x86_64_unknown_linux_musl: musl-gcc
           CC_aarch64_unknown_linux_musl: musl-gcc
+          CFLAGS_aarch64_unknown_linux_musl: -mno-outline-atomics
         run: |
           cargo build --release --locked --target "${{ matrix.target }}" --bin nexv
           mkdir -p dist/bin
