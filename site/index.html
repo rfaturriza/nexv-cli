@@ -1,0 +1,738 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>NEXV CLI — Zero-Knowledge Secret Manager &amp; AI-Agent Credential Firewall</title>
+  <meta name="description" content="Single-binary Rust secret manager replacing plaintext .env files with hybrid post-quantum X25519 + ML-KEM-768 wrapping, page-locked memory, cross-chunk redaction, AI-agent firewall hooks, and ML-DSA-65 audit checkpoints.">
+  <meta name="theme-color" content="#0F172A">
+  <link rel="canonical" href="https://rfaturriza.github.io/nexv-cli/">
+
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://rfaturriza.github.io/nexv-cli/">
+  <meta property="og:title" content="NEXV CLI — Post-Quantum Secret Manager &amp; AI-Agent Firewall">
+  <meta property="og:description" content="Zero plaintext .env on disk. Hybrid X25519 + ML-KEM-768 encryption, 1,388 MB/s streaming redaction, locked RAM injection, and fail-closed hooks for Claude, Codex, Cursor, and Antigravity.">
+  <meta property="og:image" content="https://rfaturriza.github.io/nexv-cli/og-card.svg">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="NEXV CLI — Zero-Knowledge Secret Manager &amp; AI-Agent Firewall">
+  <meta name="twitter:description" content="Replace plaintext .env files with hybrid FIPS 203/204 cryptography, page-locked memory injection, and AI coding agent guardrails.">
+  <meta name="twitter:image" content="https://rfaturriza.github.io/nexv-cli/og-card.svg">
+
+  <link rel="icon" type="image/svg+xml" href="./favicon.svg">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap">
+  <link rel="stylesheet" href="./styles.css">
+  <script defer src="./app.js"></script>
+</head>
+<body>
+  <a class="skip-link" href="#main-content">Skip to main content</a>
+  <div id="copy-status" class="sr-only" aria-live="polite"></div>
+
+  <header class="site-header">
+    <div class="container nav-inner">
+      <div class="brand-group">
+        <a class="brand-link" href="#top" aria-label="NEXV CLI home">
+          <svg width="28" height="28" viewBox="0 0 64 64" fill="none" aria-hidden="true">
+            <rect width="64" height="64" rx="14" fill="#0F172A"/>
+            <path d="M32 10L50 18V31C50 42.5 42.1 51.4 32 54.5C21.9 51.4 14 42.5 14 31V18L32 10Z" fill="#1B2336" stroke="#22C55E" stroke-width="3" stroke-linejoin="round"/>
+            <path d="M24 38V26L34 38V26" stroke="#F8FAFC" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
+            <circle cx="40.5" cy="26" r="2.75" fill="#22C55E"/>
+          </svg>
+          <span>NEXV</span>
+        </a>
+        <a class="version-pill" href="https://github.com/rfaturriza/nexv-cli/releases/tag/v1.1.0" target="_blank" rel="noopener noreferrer">v1.1.0 PQ</a>
+      </div>
+
+      <nav aria-label="Primary navigation">
+        <ul class="nav-links">
+          <li><a href="#security-controls">Security</a></li>
+          <li><a href="#architecture">Post-Quantum</a></li>
+          <li><a href="#benchmarks">Benchmarks</a></li>
+          <li><a href="#install">Install</a></li>
+          <li><a href="#docs">Docs</a></li>
+        </ul>
+      </nav>
+
+      <div class="nav-actions">
+        <a class="btn btn-secondary btn-sm" href="https://github.com/rfaturriza/nexv-cli" target="_blank" rel="noopener noreferrer">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M9 19c-5 1.5-5-2.5-7-3m14 6v-3.87a3.37 3.37 0 0 0-.94-2.61c3.14-.35 6.44-1.54 6.44-7A5.44 5.44 0 0 0 20 4.77 5.07 5.07 0 0 0 19.91 1S18.73.65 16 2.48a13.38 13.38 0 0 0-7 0C6.27.65 5.09 1 5.09 1A5.07 5.07 0 0 0 5 4.77a5.44 5.44 0 0 0-1.5 3.78c0 5.42 3.3 6.61 6.44 7A3.37 3.37 0 0 0 9 18.13V22"/>
+          </svg>
+          <span>GitHub</span>
+        </a>
+        <button id="menu-toggle" class="menu-toggle" type="button" aria-expanded="false" aria-controls="mobile-nav" aria-label="Open navigation menu">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <line x1="3" y1="6" x2="21" y2="6"/>
+            <line x1="3" y1="12" x2="21" y2="12"/>
+            <line x1="3" y1="18" x2="21" y2="18"/>
+          </svg>
+        </button>
+      </div>
+    </div>
+
+    <div id="mobile-nav" class="mobile-nav" hidden>
+      <ul class="mobile-nav-list">
+        <li><a href="#security-controls">Security Controls</a></li>
+        <li><a href="#architecture">Post-Quantum Architecture</a></li>
+        <li><a href="#benchmarks">Benchmarks &amp; Matrix</a></li>
+        <li><a href="#install">Multi-Platform Install</a></li>
+        <li><a href="#docs">Documentation &amp; 11 Languages</a></li>
+      </ul>
+    </div>
+  </header>
+
+  <main id="main-content">
+    <section id="top" class="hero">
+      <div class="container hero-grid">
+        <div>
+          <div class="hero-badge">
+            <span class="pulse-dot" aria-hidden="true"></span>
+            <span>NIST FIPS 203 (ML-KEM-768) + FIPS 204 (ML-DSA-65)</span>
+          </div>
+
+          <h1 class="hero-title">Zero plaintext <code>.env</code>.<br><span class="accent">Post-quantum runtime armor</span> for code &amp; AI agents.</h1>
+
+          <p class="hero-lead">
+            NEXV is a single-binary Rust secret manager that replaces workspace <code>.env</code> files with OS keyring custody, page-locked memory injection, cross-chunk streaming output redaction, fail-closed AI coding agent guardrails, and hybrid <code>X25519 + ML-KEM-768</code> sync.
+          </p>
+
+          <div class="hero-ctas">
+            <a class="btn btn-primary" href="#install">Install nexv v1.1.0</a>
+            <a class="btn btn-secondary" href="#architecture">Explore PQC Architecture</a>
+          </div>
+
+          <div class="quick-install" aria-label="Quick Homebrew install command">
+            <code id="hero-brew-cmd"><span class="prompt-sign">$</span>brew install rfaturriza/tap/nexv</code>
+            <button class="copy-btn" type="button" data-copy-text="brew install rfaturriza/tap/nexv" aria-label="Copy brew install command">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect x="9" y="9" width="13" height="13" rx="2" ry="2"/>
+                <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>
+              </svg>
+              <span data-copy-label>Copy</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="terminal-shell" aria-label="Interactive NEXV CLI workflow demonstration">
+          <div class="terminal-top">
+            <div class="window-dots" aria-hidden="true">
+              <span></span><span></span><span></span>
+            </div>
+            <div class="tablist" role="tablist" aria-label="CLI scenario views">
+              <button id="tab-run" class="tab-btn" type="button" role="tab" aria-selected="true" aria-controls="panel-run" tabindex="0">nexv run</button>
+              <button id="tab-firewall" class="tab-btn" type="button" role="tab" aria-selected="false" aria-controls="panel-firewall" tabindex="-1">AI Firewall</button>
+              <button id="tab-pqc" class="tab-btn" type="button" role="tab" aria-selected="false" aria-controls="panel-pqc" tabindex="-1">Post-Quantum</button>
+              <button id="tab-oidc" class="tab-btn" type="button" role="tab" aria-selected="false" aria-controls="panel-oidc" tabindex="-1">OIDC CI/CD</button>
+            </div>
+          </div>
+
+          <div id="panel-run" class="terminal-body" role="tabpanel" aria-labelledby="tab-run">
+            <span class="term-line"><span class="term-prompt">$</span> <span class="term-cmd">nexv init &amp;&amp; nexv import .env --shred</span></span>
+            <span class="term-line term-ok">Initialized vault (alg_suite = v2-pq-hybrid, epoch = 1)</span>
+            <span class="term-line term-muted">Overwrote .env with zeros + fsynced + unlinked</span>
+            <span class="term-line">&nbsp;</span>
+            <span class="term-line"><span class="term-prompt">$</span> <span class="term-cmd">nexv run -- cargo test</span></span>
+            <span class="term-line term-muted">[audit] BLAKE3 + Ed25519 write-ahead event committed</span>
+            <span class="term-line term-muted">[mem]   DEK unwrapped (X25519 + ML-KEM-768) in LockedBuffer</span>
+            <span class="term-line">running payment_webhook_smoke ...</span>
+            <span class="term-line">debug header auth=<span class="term-redact">&lt;redacted:STRIPE_KEY&gt;</span></span>
+            <span class="term-line term-ok">test result: ok. 14 passed (0 bytes leaked across chunks)</span>
+          </div>
+
+          <div id="panel-firewall" class="terminal-body" role="tabpanel" aria-labelledby="tab-firewall" hidden>
+            <span class="term-line"><span class="term-prompt">$</span> <span class="term-cmd">nexv agent guard --install &amp;&amp; nexv agent allow -- cargo test</span></span>
+            <span class="term-line term-ok">Installed hooks: .claude .codex .cursor .agents</span>
+            <span class="term-line">&nbsp;</span>
+            <span class="term-line term-muted"># Inside Claude Code / Cursor / Codex sandbox (CLAUDECODE=1):</span>
+            <span class="term-line"><span class="term-prompt">$</span> <span class="term-cmd">nexv get API_KEY</span></span>
+            <span class="term-line term-block">Error: blocked in restricted AI agent session (audit logged)</span>
+            <span class="term-line"><span class="term-prompt">$</span> <span class="term-cmd">nexv run -- env</span></span>
+            <span class="term-line term-block">Error: unsafe shell/env dumper rejected before decrypt</span>
+            <span class="term-line"><span class="term-prompt">$</span> <span class="term-cmd">nexv run -- cargo test</span></span>
+            <span class="term-line term-ok">Allowed argv BLAKE3 digest matched -> injected in RAM only</span>
+          </div>
+
+          <div id="panel-pqc" class="terminal-body" role="tabpanel" aria-labelledby="tab-pqc" hidden>
+            <span class="term-line"><span class="term-prompt">$</span> <span class="term-cmd">nexv vault status</span></span>
+            <span class="term-line">Environment: prod  |  Algorithm suite: <span class="term-warn">v1</span>  |  Epoch: 3</span>
+            <span class="term-line term-muted">  alice   Admin   v2-pq-hybrid   e3b0c442...</span>
+            <span class="term-line">&nbsp;</span>
+            <span class="term-line"><span class="term-prompt">$</span> <span class="term-cmd">nexv vault upgrade --pq</span></span>
+            <span class="term-line term-ok">Upgraded prod to v2-pq-hybrid (epoch 3, 24 items preserved in-place)</span>
+            <span class="term-line">&nbsp;</span>
+            <span class="term-line"><span class="term-prompt">$</span> <span class="term-cmd">nexv audit checkpoint &amp;&amp; nexv audit verify</span></span>
+            <span class="term-line term-ok">Verified 142 signed events (2 hybrid Ed25519 + ML-DSA-65 checkpoints)</span>
+          </div>
+
+          <div id="panel-oidc" class="terminal-body" role="tabpanel" aria-labelledby="tab-oidc" hidden>
+            <span class="term-line"><span class="term-prompt">$</span> <span class="term-cmd">nexv --env prod machine issue gh-deploy --ttl 3600 \</span></span>
+            <span class="term-line"><span class="term-cmd">  --oidc-issuer https://token.actions.githubusercontent.com \</span></span>
+            <span class="term-line"><span class="term-cmd">  --oidc-subject "repo:org/app:environment:prod" \</span></span>
+            <span class="term-line"><span class="term-cmd">  --oidc-audience "https://relay.example.com" | gh secret set NEXV_MACHINE</span></span>
+            <span class="term-line term-ok">Pinned OIDC claims inside hybrid X25519 + ML-KEM-768 DEK context</span>
+            <span class="term-line">&nbsp;</span>
+            <span class="term-line term-muted"># Relay enforces JWKS RS256/ES384 + exp/iss/sub/aud before commit sync</span>
+            <span class="term-line"><span class="term-prompt">$</span> <span class="term-cmd">nexv --env prod run -- ./deploy.sh</span></span>
+            <span class="term-line term-ok">Verified OIDC token &amp; dual-signed commits -&gt; zero disk trace</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="metrics-band" aria-label="Measured Release Performance and Security Guarantees">
+      <div class="container">
+        <div class="metrics-grid">
+          <div class="metric-item reveal-item">
+            <span class="metric-value">1,091–1,388 MB/s</span>
+            <span class="metric-label">Streaming Redaction</span>
+            <span class="metric-detail">32 MiB / 20 secrets vs &ge; 500 MB/s SLA</span>
+          </div>
+          <div class="metric-item reveal-item">
+            <span class="metric-value">5.4–5.8 ms</span>
+            <span class="metric-label">Local Execution Overhead</span>
+            <span class="metric-detail">20-run release mean vs &lt; 10 ms SLA</span>
+          </div>
+          <div class="metric-item reveal-item">
+            <span class="metric-value">32 Bytes</span>
+            <span class="metric-label">OS Keyring Footprint</span>
+            <span class="metric-detail">Fits well under Windows 2,560 B blob limit</span>
+          </div>
+          <div class="metric-item reveal-item">
+            <span class="metric-value">0</span>
+            <span class="metric-label">Plaintext .env Files</span>
+            <span class="metric-detail">Unsafe code &amp; unprotected UTF-8 forbidden</span>
+          </div>
+          <div class="metric-item reveal-item">
+            <span class="metric-value">SLSA L3 + Cosign</span>
+            <span class="metric-label">Verified Supply Chain</span>
+            <span class="metric-detail">21 signed &amp; attested v1.1.0 release assets</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="security-controls" class="section">
+      <div class="container">
+        <div class="section-header">
+          <span class="section-kicker">Defense in Depth</span>
+          <h2 class="section-title">Six cryptographic barriers between secrets and leaks</h2>
+          <p class="section-subtitle">
+            Designed around fail-closed Rust crates (<code>unsafe_code = "deny"</code>, <code>clippy::pedantic = "deny"</code>), every boundary assumes the workspace, shell, terminal stream, and remote relay may be observed or compromised.
+          </p>
+        </div>
+
+        <div class="bento-grid">
+          <article class="bento-card bento-card--wide reveal-item">
+            <div class="bento-card-head">
+              <div class="icon-box" aria-hidden="true">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
+                  <path d="M9 12l2 2 4-4"/>
+                </svg>
+              </div>
+              <span class="tag-chip">FIPS 203 • v1.1.0</span>
+            </div>
+            <h3>Hybrid Post-Quantum Envelope (X25519 + ML-KEM-768)</h3>
+            <p>
+              Closes "Harvest Now, Decrypt Later" exposure without breaking existing teams. New vaults default to <code>v2-pq-hybrid</code> combining <code>X25519</code> and <code>ML-KEM-768</code> via <code>HKDF-SHA256</code> bound to the full KEM transcript digest. Upgrade legacy <code>v1</code> vaults monotonically in place without re-encrypting items—and fail closed if any peer lacks PQ keys.
+            </p>
+            <div class="card-code"><code>nexv vault upgrade --pq  # re-wraps DEK in-place; add --rotate-dek for epoch+1</code></div>
+          </article>
+
+          <article class="bento-card reveal-item">
+            <div class="bento-card-head">
+              <div class="icon-box" aria-hidden="true">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                  <rect x="3" y="11" width="18" height="10" rx="2"/>
+                  <circle cx="12" cy="5" r="2"/>
+                  <path d="M12 7v4M8 16h.01M16 16h.01"/>
+                </svg>
+              </div>
+              <span class="tag-chip">Agent Firewall</span>
+            </div>
+            <h3>Fail-Closed AI Coding Agent Guard</h3>
+            <p>
+              Inspects parent PID ancestry and agent env markers (Claude Code, Codex CLI, Cursor, Windsurf, Antigravity, MCP), blocks <code>get</code>/<code>env</code>/shells, installs tool hooks via <code>nexv agent guard --install</code>, and restricts <code>nexv run</code> to explicit <code>argv</code> BLAKE3 digests.
+            </p>
+            <div class="card-code"><code>nexv agent allow -- cargo test</code></div>
+          </article>
+
+          <article class="bento-card reveal-item">
+            <div class="bento-card-head">
+              <div class="icon-box" aria-hidden="true">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/>
+                  <path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/>
+                  <line x1="1" y1="1" x2="23" y2="23"/>
+                </svg>
+              </div>
+              <span class="tag-chip">1.38 GB/s DFA</span>
+            </div>
+            <h3>Cross-Chunk Streaming Output Redaction</h3>
+            <p>
+              A literal-prefilter-free <code>aho-corasick</code> DFA with sliding holdback window scrubs raw, Base64 (standard/URL-safe, padded/unpadded), and URL-encoded secrets (<code>&ge; 6</code> bytes) on <code>stdout</code>/<code>stderr</code> across arbitrary 1-byte boundaries.
+            </p>
+            <div class="card-code"><code>&lt;redacted:API_KEY&gt;  # raw + b64 + %XX</code></div>
+          </article>
+
+          <article class="bento-card reveal-item">
+            <div class="bento-card-head">
+              <div class="icon-box" aria-hidden="true">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                  <rect x="4" y="4" width="16" height="16" rx="2"/>
+                  <rect x="9" y="9" width="6" height="6"/>
+                  <path d="M9 1v3M15 1v3M9 20v3M15 20v3M20 9h3M20 14h3M1 9h3M1 14h3"/>
+                </svg>
+              </div>
+              <span class="tag-chip">mlock + zeroize</span>
+            </div>
+            <h3>Page-Locked Memory &amp; Dump Hardening</h3>
+            <p>
+              Device seeds, PQ key expansions, DEKs, and child environment staging stay in <code>LockedBuffer</code> pages locked with <code>mlock</code>/<code>VirtualLock</code> and wiped on drop. Disables core dumps (<code>RLIMIT_CORE=0</code>, <code>PR_SET_DUMPABLE=0</code>, macOS <code>PT_DENY_ATTACH</code>).
+            </p>
+            <div class="card-code"><code>// Compile-time error on Display/String::from</code></div>
+          </article>
+
+          <article class="bento-card reveal-item">
+            <div class="bento-card-head">
+              <div class="icon-box" aria-hidden="true">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+                  <polyline points="14 2 14 8 20 8"/>
+                  <line x1="9" y1="15" x2="15" y2="15"/>
+                  <line x1="9" y1="11" x2="13" y2="11"/>
+                </svg>
+              </div>
+              <span class="tag-chip">FIPS 204 Audit</span>
+            </div>
+            <h3>Write-Ahead Audit + ML-DSA-65 Checkpoints</h3>
+            <p>
+              Every access commits a <code>BLAKE3</code> hash-chained, <code>Ed25519</code>-signed row into append-only SQLite before decryption or child spawn, and anchors dual-signed <code>Ed25519 + ML-DSA-65</code> checkpoints automatically every 100 events or manually.
+            </p>
+            <div class="card-code"><code>nexv audit log --format sarif | jsonl | text</code></div>
+          </article>
+
+          <article class="bento-card bento-card--full reveal-item">
+            <div class="bento-card-head">
+              <div class="icon-box" aria-hidden="true">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                  <circle cx="12" cy="12" r="10"/>
+                  <line x1="2" y1="12" x2="22" y2="12"/>
+                  <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/>
+                </svg>
+              </div>
+              <span class="tag-chip">Zero-Knowledge Relay</span>
+            </div>
+            <h3>Dual-Signed Team Sync, OIDC Policy Gate &amp; Headless Unlock</h3>
+            <p>
+              Self-host <code>nexv serve</code> (<code>&le; 4 MiB</code> replay-protected packets, WAL SQLite). The relay never handles plaintext or DEKs—it only verifies dual-signed commits, member rotations, and OIDC JWKS assertions (<code>RS256</code>–<code>ES384</code> via <code>aws-lc-rs</code>) pinned in each CI machine's wrapped DEK context. Supports HashiCorp Vault JWT exchange and Linux kernel <code>linux-keyutils</code> TTL sessions.
+            </p>
+            <div class="card-code"><code>nexv --url https://relay.example.com sync  # + nexv grant / revoke / device pair</code></div>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section id="architecture" class="section">
+      <div class="container">
+        <div class="section-header">
+          <span class="section-kicker">Crypto-Agility v1 &rarr; v2-pq-hybrid</span>
+          <h2 class="section-title">32-byte keyring custody expanded on demand in locked RAM</h2>
+          <p class="section-subtitle">
+            Instead of overflowing Windows Credential Manager's 2,560-byte limit with 2,400-byte ML-KEM-768 decapsulation keys, NEXV stores a compact 32-byte seed and expands classical &amp; post-quantum keys inside zeroized pages only when needed.
+          </p>
+        </div>
+
+        <div class="arch-panel reveal-item">
+          <div class="arch-diagram-wrap">
+            <svg viewBox="0 0 960 270" fill="none" role="img" aria-labelledby="arch-svg-title arch-svg-desc">
+              <title id="arch-svg-title">NEXV v2 Post-Quantum Envelope and Memory Injection Architecture</title>
+              <desc id="arch-svg-desc">A 32-byte seed in the OS keyring expands via HKDF-SHA256 inside LockedBuffer into Ed25519, X25519, ML-KEM-768, and ML-DSA-65 keys to unwrap the environment DEK, verify write-ahead audit checkpoints, and inject secrets into child memory with redacted stdout and stderr.</desc>
+
+              <rect x="14" y="28" width="190" height="84" rx="12" fill="#0F172A" stroke="#475569" stroke-width="1.5"/>
+              <text x="30" y="56" fill="#22C55E" font-family="JetBrains Mono, monospace" font-size="12" font-weight="700">1. CUSTODY</text>
+              <text x="30" y="79" fill="#F8FAFC" font-family="IBM Plex Sans, sans-serif" font-size="14" font-weight="600">OS Keyring / Argon2id</text>
+              <text x="30" y="99" fill="#94A3B8" font-family="JetBrains Mono, monospace" font-size="12">32B Master Seed</text>
+
+              <path d="M204 70H250" stroke="#22C55E" stroke-width="2" stroke-linecap="round"/>
+              <polygon points="250,65 260,70 250,75" fill="#22C55E"/>
+
+              <rect x="262" y="18" width="218" height="104" rx="12" fill="#0F172A" stroke="#22C55E" stroke-width="1.8"/>
+              <text x="278" y="44" fill="#22C55E" font-family="JetBrains Mono, monospace" font-size="12" font-weight="700">2. HKDF-SHA256 (RAM)</text>
+              <text x="278" y="66" fill="#F8FAFC" font-family="JetBrains Mono, monospace" font-size="12">ed25519 (32B) | x25519 (32B)</text>
+              <text x="278" y="86" fill="#F8FAFC" font-family="JetBrains Mono, monospace" font-size="12">ml-kem-768 (64B d||z seed)</text>
+              <text x="278" y="106" fill="#F8FAFC" font-family="JetBrains Mono, monospace" font-size="12">ml-dsa-65 (32B xi seed)</text>
+
+              <path d="M480 70H526" stroke="#22C55E" stroke-width="2" stroke-linecap="round"/>
+              <polygon points="526,65 536,70 526,75" fill="#22C55E"/>
+
+              <rect x="538" y="18" width="204" height="104" rx="12" fill="#0F172A" stroke="#475569" stroke-width="1.5"/>
+              <text x="554" y="44" fill="#22C55E" font-family="JetBrains Mono, monospace" font-size="12" font-weight="700">3. HYBRID UNWRAP</text>
+              <text x="554" y="67" fill="#F8FAFC" font-family="IBM Plex Sans, sans-serif" font-size="14" font-weight="600">v2-pq-hybrid Envelope</text>
+              <text x="554" y="87" fill="#94A3B8" font-family="JetBrains Mono, monospace" font-size="11">HKDF(ss_x25519 || ss_mlkem)</text>
+              <text x="554" y="105" fill="#94A3B8" font-family="JetBrains Mono, monospace" font-size="11">256-bit DEK -&gt; AES-256-GCM</text>
+
+              <path d="M742 70H786" stroke="#22C55E" stroke-width="2" stroke-linecap="round"/>
+              <polygon points="786,65 796,70 786,75" fill="#22C55E"/>
+
+              <rect x="798" y="28" width="148" height="84" rx="12" fill="#0F172A" stroke="#475569" stroke-width="1.5"/>
+              <text x="814" y="56" fill="#22C55E" font-family="JetBrains Mono, monospace" font-size="12" font-weight="700">4. EXECUTION</text>
+              <text x="814" y="79" fill="#F8FAFC" font-family="IBM Plex Sans, sans-serif" font-size="14" font-weight="600">nexv run</text>
+              <text x="814" y="99" fill="#94A3B8" font-family="JetBrains Mono, monospace" font-size="11">DFA Redacted IO</text>
+
+              <rect x="262" y="160" width="218" height="86" rx="12" fill="#0F172A" stroke="#475569" stroke-width="1.5"/>
+              <text x="278" y="186" fill="#22C55E" font-family="JetBrains Mono, monospace" font-size="12" font-weight="700">AUDIT CHECKPOINTS</text>
+              <text x="278" y="208" fill="#F8FAFC" font-family="JetBrains Mono, monospace" font-size="12">Daily: BLAKE3 + Ed25519</text>
+              <text x="278" y="228" fill="#94A3B8" font-family="JetBrains Mono, monospace" font-size="11">Every 100x: + ML-DSA-65</text>
+
+              <rect x="538" y="160" width="408" height="86" rx="12" fill="#0F172A" stroke="#475569" stroke-width="1.5"/>
+              <text x="554" y="186" fill="#22C55E" font-family="JetBrains Mono, monospace" font-size="12" font-weight="700">ZERO-KNOWLEDGE RELAY SYNC (nexv serve)</text>
+              <text x="554" y="208" fill="#F8FAFC" font-family="IBM Plex Sans, sans-serif" font-size="13.5" font-weight="500">Dual-signed Commit &amp; Invitation + OIDC JWKS Gate</text>
+              <text x="554" y="228" fill="#94A3B8" font-family="JetBrains Mono, monospace" font-size="11">Monotonic alg_suite: v1 -&gt; v2-pq-hybrid only</text>
+
+              <path d="M371 122V150" stroke="#94A3B8" stroke-width="1.8" stroke-dasharray="4 4"/>
+              <polygon points="366,150 376,150 371,160" fill="#94A3B8"/>
+              <path d="M640 122V150" stroke="#94A3B8" stroke-width="1.8" stroke-dasharray="4 4"/>
+              <polygon points="635,150 645,150 640,160" fill="#94A3B8"/>
+            </svg>
+          </div>
+
+          <ol class="arch-steps">
+            <li class="arch-step">
+              <span class="arch-step-num">01 / IDENTITY CONTINUITY</span>
+              <h3>Seamless v1 Keyring Preservation</h3>
+              <p>Classical <code>fingerprint()</code> stays canonical for local lookup keys and <code>nexv.toml</code> project IDs, while <code>pairing_fingerprint()</code> binds ML-KEM-768 + ML-DSA-65 public keys out-of-band.</p>
+            </li>
+            <li class="arch-step">
+              <span class="arch-step-num">02 / COMBINER BINDING</span>
+              <h3>Anti-Downgrade Transcript AAD</h3>
+              <p><code>HKDF-SHA256</code> mixes both X25519 and ML-KEM-768 shared secrets using a BLAKE3 transcript over ciphertext bytes, recipient public keys, scope, epoch, role, and OIDC policy.</p>
+            </li>
+            <li class="arch-step">
+              <span class="arch-step-num">03 / NIST KAT VERIFIED</span>
+              <h3>Official FIPS 203 &amp; 204 Vectors</h3>
+              <p>Pure-Rust <code>ml-kem</code> and <code>ml-dsa</code> implementations pass embedded NIST ACVP Known Answer Tests, tamper tests, and downgrade rejection suites in CI.</p>
+            </li>
+            <li class="arch-step">
+              <span class="arch-step-num">04 / MIGRATE IN PLACE</span>
+              <h3>Zero Re-Encryption Upgrade</h3>
+              <p><code>nexv vault upgrade --pq</code> idempotently migrates SQLite and re-wraps existing DEKs without touching encrypted item rows unless <code>--rotate-dek</code> is requested.</p>
+            </li>
+          </ol>
+        </div>
+      </div>
+    </section>
+
+    <section id="benchmarks" class="section">
+      <div class="container">
+        <div class="section-header">
+          <span class="section-kicker">Verified Release Numbers</span>
+          <h2 class="section-title">Measured performance &amp; security posture</h2>
+          <p class="section-subtitle">
+            All metrics below come directly from <code>cargo test --release --workspace --locked -- --nocapture</code> on <code>v1.1.0</code> (Apple Silicon) and release pipeline verification—not synthetic estimates.
+          </p>
+        </div>
+
+        <div class="benchmark-grid">
+          <div class="bench-card reveal-item">
+            <h3>Streaming Output Redaction Throughput</h3>
+            <p class="bench-meta">20 distinct 32-byte secrets across a 32 MiB stream (raw, Base64, URL-encoded). Higher is better.</p>
+
+            <div class="bar-row">
+              <div class="bar-header">
+                <span>NEXV CLI v1.1.0 Peak Run</span>
+                <strong>1,388.82 MB/s</strong>
+              </div>
+              <div class="bar-track" role="img" aria-label="NEXV v1.1.0 peak throughput 1,388.82 MB/s compared to 500 MB/s SLA">
+                <div class="bar-fill" style="width: 100%"></div>
+              </div>
+            </div>
+
+            <div class="bar-row">
+              <div class="bar-header">
+                <span>NEXV CLI v1.1.0 Release Gate</span>
+                <strong>1,091.46 MB/s</strong>
+              </div>
+              <div class="bar-track" role="img" aria-label="NEXV v1.1.0 release gate throughput 1,091.46 MB/s">
+                <div class="bar-fill" style="width: 79%"></div>
+              </div>
+            </div>
+
+            <div class="bar-row">
+              <div class="bar-header">
+                <span>Minimum Release SLA Target</span>
+                <strong>500.00 MB/s</strong>
+              </div>
+              <div class="bar-track" role="img" aria-label="Minimum required SLA target 500 MB/s">
+                <div class="bar-fill bar-fill--sla" style="width: 36%"></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="bench-card reveal-item">
+            <h3>Local <code>nexv run</code> Injection Overhead</h3>
+            <p class="bench-meta">Average overhead across 20 end-to-end invocations including write-ahead audit, keyring open, DEK unwrap, and spawn. Lower is better.</p>
+
+            <div class="bar-row">
+              <div class="bar-header">
+                <span>NEXV CLI v1.1.0 Observed Range</span>
+                <strong>5.40–5.80 ms</strong>
+              </div>
+              <div class="bar-track" role="img" aria-label="NEXV v1.1.0 execution overhead 5.40 to 5.80 milliseconds against 10 millisecond SLA">
+                <div class="bar-fill" style="width: 58%"></div>
+              </div>
+            </div>
+
+            <div class="bar-row">
+              <div class="bar-header">
+                <span>Maximum Release SLA Budget</span>
+                <strong>10.00 ms</strong>
+              </div>
+              <div class="bar-track" role="img" aria-label="Maximum allowed execution overhead budget 10 milliseconds">
+                <div class="bar-fill bar-fill--sla" style="width: 100%"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="table-scroll reveal-item">
+          <table class="compare-table">
+            <caption class="sr-only">Capability comparison between Plaintext .env files, Hosted Secret SaaS, and NEXV CLI v1.1.0</caption>
+            <thead>
+              <tr>
+                <th scope="col">Security &amp; Operations Capability</th>
+                <th scope="col">Plaintext <code>.env</code></th>
+                <th scope="col">Hosted SaaS CLI</th>
+                <th scope="col" class="col-nexv">NEXV CLI v1.1.0</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <th scope="row">Zero plaintext secrets in workspace disk</th>
+                <td><span class="status-badge status-badge--no">Exposed</span></td>
+                <td><span class="status-badge status-badge--partial">Runtime RAM</span></td>
+                <td class="col-nexv"><span class="status-badge status-badge--ok">0 Files on Disk</span></td>
+              </tr>
+              <tr>
+                <th scope="row">Post-Quantum Hybrid DEK Wrapping</th>
+                <td><span class="status-badge status-badge--no">None</span></td>
+                <td><span class="status-badge status-badge--no">TLS / Classical</span></td>
+                <td class="col-nexv"><span class="status-badge status-badge--ok">X25519 + ML-KEM-768</span></td>
+              </tr>
+              <tr>
+                <th scope="row">AI Coding Agent Firewall &amp; Hook Installer</th>
+                <td><span class="status-badge status-badge--no">None</span></td>
+                <td><span class="status-badge status-badge--no">None</span></td>
+                <td class="col-nexv"><span class="status-badge status-badge--ok">PID + 4 Client Hooks</span></td>
+              </tr>
+              <tr>
+                <th scope="row">Cross-Chunk Stdout/Stderr DFA Redaction</th>
+                <td><span class="status-badge status-badge--no">None</span></td>
+                <td><span class="status-badge status-badge--no">Unmasked</span></td>
+                <td class="col-nexv"><span class="status-badge status-badge--ok">Raw / Base64 / URL</span></td>
+              </tr>
+              <tr>
+                <th scope="row">Local Offline Execution Without Cloud</th>
+                <td><span class="status-badge status-badge--ok">Offline</span></td>
+                <td><span class="status-badge status-badge--no">SaaS Required</span></td>
+                <td class="col-nexv"><span class="status-badge status-badge--ok">Local SQLite + Relay</span></td>
+              </tr>
+              <tr>
+                <th scope="row">PQ Dual-Signed Audit Journal &amp; Checkpoints</th>
+                <td><span class="status-badge status-badge--no">None</span></td>
+                <td><span class="status-badge status-badge--partial">Server Logs</span></td>
+                <td class="col-nexv"><span class="status-badge status-badge--ok">Ed25519 + ML-DSA-65</span></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <section id="install" class="section">
+      <div class="container">
+        <div class="section-header">
+          <span class="section-kicker">Cross-Platform Distribution</span>
+          <h2 class="section-title">Install NEXV v1.1.0 anywhere</h2>
+          <p class="section-subtitle">
+            Available as signed macOS Universal binaries, static Linux musl tarballs/<code>.deb</code>/<code>.rpm</code>, Windows MSVC builds, GitHub Action, or source compilation with <code>--locked</code>.
+          </p>
+        </div>
+
+        <div class="install-card reveal-item">
+          <div class="install-tabs-bar" role="tablist" aria-label="Installation platform options">
+            <button id="it-brew" class="tab-btn" type="button" role="tab" aria-selected="true" aria-controls="ip-brew" tabindex="0">Homebrew</button>
+            <button id="it-win" class="tab-btn" type="button" role="tab" aria-selected="false" aria-controls="ip-win" tabindex="-1">Scoop &amp; WinGet</button>
+            <button id="it-linux" class="tab-btn" type="button" role="tab" aria-selected="false" aria-controls="ip-linux" tabindex="-1">Debian / RHEL</button>
+            <button id="it-ci" class="tab-btn" type="button" role="tab" aria-selected="false" aria-controls="ip-ci" tabindex="-1">GitHub Actions</button>
+            <button id="it-cargo" class="tab-btn" type="button" role="tab" aria-selected="false" aria-controls="ip-cargo" tabindex="-1">Source (Cargo)</button>
+            <button id="it-verify" class="tab-btn" type="button" role="tab" aria-selected="false" aria-controls="ip-verify" tabindex="-1">Cosign Verify</button>
+          </div>
+
+          <div id="ip-brew" class="install-panel" role="tabpanel" aria-labelledby="it-brew">
+            <div class="code-block-wrap">
+              <pre id="code-brew"><code>brew install rfaturriza/tap/nexv
+nexv --version</code></pre>
+              <button class="copy-btn" type="button" data-copy-target="code-brew" aria-label="Copy Homebrew commands">
+                <span data-copy-label>Copy</span>
+              </button>
+            </div>
+            <p class="install-note">Installs the universal macOS binary or static Linux musl release from <a href="https://github.com/rfaturriza/homebrew-tap" target="_blank" rel="noopener noreferrer">rfaturriza/homebrew-tap</a>.</p>
+          </div>
+
+          <div id="ip-win" class="install-panel" role="tabpanel" aria-labelledby="it-win" hidden>
+            <div class="code-block-wrap">
+              <pre id="code-win"><code>scoop bucket add rfaturriza https://github.com/rfaturriza/scoop-bucket
+scoop install nexv
+
+# Or via WinGet manifest:
+winget install rfaturriza.nexv</code></pre>
+              <button class="copy-btn" type="button" data-copy-target="code-win" aria-label="Copy Windows install commands">
+                <span data-copy-label>Copy</span>
+              </button>
+            </div>
+            <p class="install-note">Uses Windows Credential Manager for 32-byte seed storage and <code>VirtualLock</code> locked memory buffers.</p>
+          </div>
+
+          <div id="ip-linux" class="install-panel" role="tabpanel" aria-labelledby="it-linux" hidden>
+            <div class="code-block-wrap">
+              <pre id="code-linux"><code># Debian / Ubuntu (amd64 shown; arm64 also published)
+curl -fsSLO https://github.com/rfaturriza/nexv-cli/releases/download/v1.1.0/nexv_1.1.0_amd64.deb
+sudo dpkg -i nexv_1.1.0_amd64.deb
+
+# RHEL / Fedora
+curl -fsSLO https://github.com/rfaturriza/nexv-cli/releases/download/v1.1.0/nexv-1.1.0-1.amd64.rpm
+sudo rpm -Uvh nexv-1.1.0-1.amd64.rpm</code></pre>
+              <button class="copy-btn" type="button" data-copy-target="code-linux" aria-label="Copy Linux package commands">
+                <span data-copy-label>Copy</span>
+              </button>
+            </div>
+            <p class="install-note">All Linux release binaries are statically linked musl executables built in <a href="https://github.com/rfaturriza/nexv-cli/releases/tag/v1.1.0" target="_blank" rel="noopener noreferrer">v1.1.0 GitHub Releases</a>.</p>
+          </div>
+
+          <div id="ip-ci" class="install-panel" role="tabpanel" aria-labelledby="it-ci" hidden>
+            <div class="code-block-wrap">
+              <pre id="code-ci"><code>permissions:
+  contents: read
+  id-token: write
+
+steps:
+  - uses: actions/checkout@v4
+  - uses: rfaturriza/nexv-cli/actions/setup-nexv@v1
+  - run: nexv --env prod run -- ./deploy.sh
+    env:
+      NEXV_MACHINE: ${{ secrets.NEXV_MACHINE }}
+      NEXV_SYNC_URL: https://relay.example.com
+      NEXV_OIDC_AUDIENCE: https://relay.example.com</code></pre>
+              <button class="copy-btn" type="button" data-copy-target="code-ci" aria-label="Copy GitHub Actions workflow snippet">
+                <span data-copy-label>Copy</span>
+              </button>
+            </div>
+            <p class="install-note"><code>setup-nexv@v1</code> automatically resolves the latest release, checks SHA-256 digests, and verifies Cosign bundles when available.</p>
+          </div>
+
+          <div id="ip-cargo" class="install-panel" role="tabpanel" aria-labelledby="it-cargo" hidden>
+            <div class="code-block-wrap">
+              <pre id="code-cargo"><code>git clone --branch v1.1.0 https://github.com/rfaturriza/nexv-cli.git
+cd nexv-cli
+cargo install --path crates/nexv-cli --locked --force</code></pre>
+              <button class="copy-btn" type="button" data-copy-target="code-cargo" aria-label="Copy Cargo source build commands">
+                <span data-copy-label>Copy</span>
+              </button>
+            </div>
+            <p class="install-note">Requires Rust <code>&ge; 1.90</code> (edition 2024). Enforces <code>--locked</code> reproducible dependency resolution.</p>
+          </div>
+
+          <div id="ip-verify" class="install-panel" role="tabpanel" aria-labelledby="it-verify" hidden>
+            <div class="code-block-wrap">
+              <pre id="code-verify"><code>cosign verify-blob SHA256SUMS.txt \
+  --bundle SHA256SUMS.txt.bundle \
+  --certificate-identity-regexp '^https://github\.com/rfaturriza/nexv-cli/' \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+sha256sum -c SHA256SUMS.txt --ignore-missing</code></pre>
+              <button class="copy-btn" type="button" data-copy-target="code-verify" aria-label="Copy Cosign verification commands">
+                <span data-copy-label>Copy</span>
+              </button>
+            </div>
+            <p class="install-note">SLSA Level 3 provenance (<code>nexv-slsa3.intoto.jsonl</code>) is also attached to every release tag.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="docs" class="section">
+      <div class="container">
+        <div class="section-header">
+          <span class="section-kicker">Reference &amp; Localization</span>
+          <h2 class="section-title">Deep documentation in 11 languages</h2>
+          <p class="section-subtitle">
+            Review the complete CLI contract, cryptographic specifications, relay deployment playbook, and localized quickstart guides maintained in the repository.
+          </p>
+        </div>
+
+        <div class="docs-grid">
+          <a class="doc-card reveal-item" href="https://github.com/rfaturriza/nexv-cli/blob/main/docs/CLI-REFERENCE.md" target="_blank" rel="noopener noreferrer">
+            <h3>CLI &amp; Env Reference</h3>
+            <p>All subcommands including <code>vault status</code>, <code>vault upgrade --pq</code>, <code>audit checkpoint</code>, limits, and exit codes.</p>
+            <span class="doc-cta">docs/CLI-REFERENCE.md &rarr;</span>
+          </a>
+          <a class="doc-card reveal-item" href="https://github.com/rfaturriza/nexv-cli/blob/main/docs/SECURITY-WHITEPAPER.md" target="_blank" rel="noopener noreferrer">
+            <h3>Security Whitepaper</h3>
+            <p>Threat model, domain separation labels, hybrid FIPS 203/204 envelope combiner, and LockedBuffer memory model.</p>
+            <span class="doc-cta">docs/SECURITY-WHITEPAPER.md &rarr;</span>
+          </a>
+          <a class="doc-card reveal-item" href="https://github.com/rfaturriza/nexv-cli/blob/main/docs/DEPLOYMENT-AND-CICD.md" target="_blank" rel="noopener noreferrer">
+            <h3>Relay &amp; CI/CD Guide</h3>
+            <p>Self-hosting <code>nexv serve</code> with systemd/Caddy or Docker, PQ migrations, OIDC Policy Gate, and Vault JWT.</p>
+            <span class="doc-cta">docs/DEPLOYMENT-AND-CICD.md &rarr;</span>
+          </a>
+          <a class="doc-card reveal-item" href="https://github.com/rfaturriza/nexv-cli/blob/main/SECURITY.md" target="_blank" rel="noopener noreferrer">
+            <h3>Security Policy</h3>
+            <p>Supported release branches, vulnerability disclosure contacts, operational caveats, and cryptographic controls.</p>
+            <span class="doc-cta">SECURITY.md &rarr;</span>
+          </a>
+        </div>
+
+        <div class="lang-hub reveal-item">
+          <h3>Localized Guides (v1.1.0)</h3>
+          <ul class="lang-list">
+            <li><a class="lang-pill" lang="en" href="https://github.com/rfaturriza/nexv-cli/blob/main/README.md" target="_blank" rel="noopener noreferrer">English</a></li>
+            <li><a class="lang-pill" lang="id" href="https://github.com/rfaturriza/nexv-cli/blob/main/docs/i18n/README.id.md" target="_blank" rel="noopener noreferrer">Bahasa Indonesia</a></li>
+            <li><a class="lang-pill" lang="zh-CN" href="https://github.com/rfaturriza/nexv-cli/blob/main/docs/i18n/README.zh-CN.md" target="_blank" rel="noopener noreferrer">简体中文</a></li>
+            <li><a class="lang-pill" lang="es" href="https://github.com/rfaturriza/nexv-cli/blob/main/docs/i18n/README.es.md" target="_blank" rel="noopener noreferrer">Espa&ntilde;ol</a></li>
+            <li><a class="lang-pill" lang="ja" href="https://github.com/rfaturriza/nexv-cli/blob/main/docs/i18n/README.ja.md" target="_blank" rel="noopener noreferrer">日本語</a></li>
+            <li><a class="lang-pill" lang="ko" href="https://github.com/rfaturriza/nexv-cli/blob/main/docs/i18n/README.ko.md" target="_blank" rel="noopener noreferrer">한국어</a></li>
+            <li><a class="lang-pill" lang="fr" href="https://github.com/rfaturriza/nexv-cli/blob/main/docs/i18n/README.fr.md" target="_blank" rel="noopener noreferrer">Fran&ccedil;ais</a></li>
+            <li><a class="lang-pill" lang="de" href="https://github.com/rfaturriza/nexv-cli/blob/main/docs/i18n/README.de.md" target="_blank" rel="noopener noreferrer">Deutsch</a></li>
+            <li><a class="lang-pill" lang="pt-BR" href="https://github.com/rfaturriza/nexv-cli/blob/main/docs/i18n/README.pt-BR.md" target="_blank" rel="noopener noreferrer">Portugu&ecirc;s (BR)</a></li>
+            <li><a class="lang-pill" lang="hi" href="https://github.com/rfaturriza/nexv-cli/blob/main/docs/i18n/README.hi.md" target="_blank" rel="noopener noreferrer">हिन्दी</a></li>
+            <li><a class="lang-pill" lang="ar" dir="rtl" href="https://github.com/rfaturriza/nexv-cli/blob/main/docs/i18n/README.ar.md" target="_blank" rel="noopener noreferrer">العربية</a></li>
+          </ul>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <div class="footer-top">
+        <a class="brand-link" href="#top">
+          <span>NEXV CLI</span>
+        </a>
+        <ul class="footer-links">
+          <li><a href="https://github.com/rfaturriza/nexv-cli" target="_blank" rel="noopener noreferrer">Repository</a></li>
+          <li><a href="https://github.com/rfaturriza/nexv-cli/releases/tag/v1.1.0" target="_blank" rel="noopener noreferrer">Releases (v1.1.0)</a></li>
+          <li><a href="https://github.com/rfaturriza/nexv-cli/blob/main/SECURITY.md" target="_blank" rel="noopener noreferrer">Security</a></li>
+          <li><a href="https://github.com/rfaturriza/nexv-cli/blob/main/LICENSE-MIT" target="_blank" rel="noopener noreferrer">MIT License</a></li>
+          <li><a href="https://github.com/rfaturriza/nexv-cli/blob/main/LICENSE-APACHE" target="_blank" rel="noopener noreferrer">Apache-2.0 License</a></li>
+        </ul>
+      </div>
+      <div class="footer-meta">
+        <span>Dual-licensed under MIT OR Apache-2.0. Built in Rust for zero plaintext secret hygiene.</span>
+        <span>Latest release tag: <code>v1.1.0</code></span>
+      </div>
+    </div>
+  </footer>
+</body>
+</html>

@@ -1,6 +1,7 @@
 # NEXV CLI
 
 > 🌐 **Languages**: **English** | [Bahasa Indonesia](docs/i18n/README.id.md) | [简体中文](docs/i18n/README.zh-CN.md) | [Español](docs/i18n/README.es.md) | [日本語](docs/i18n/README.ja.md) | [한국어](docs/i18n/README.ko.md) | [Français](docs/i18n/README.fr.md) | [Deutsch](docs/i18n/README.de.md) | [Português (BR)](docs/i18n/README.pt-BR.md) | [हिन्दी](docs/i18n/README.hi.md) | [العربية](docs/i18n/README.ar.md)
+> 🚀 **Website**: [https://rfaturriza.github.io/nexv-cli/](https://rfaturriza.github.io/nexv-cli/)
 
 Single-binary secret manager and AI-agent credential firewall written in Rust. NEXV replaces plaintext `.env` files with runtime memory injection, OS keyring custody, locked memory (`mlock` / `VirtualLock` + `zeroize`), streaming output redaction, tamper-evident local audit logging, and zero-knowledge relay synchronization.
 
