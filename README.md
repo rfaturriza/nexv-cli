@@ -93,18 +93,23 @@ nexv vault upgrade --pq
 
 ## Team Sync, Pairing & CI/CD OIDC
 
+> **Hosted Free-Tier Zero-Knowledge Relay (`https://relay.rfaturriza.my.id`)**: Local offline mode remains the default (`nexv init`, `nexv set`, `nexv run` need no network). When you want encrypted multi-device sync without running a server first, point `--url` or `NEXV_SYNC_URL` to `https://relay.rfaturriza.my.id` (hosted on Cloudflare Workers + Durable Objects SQLite with full `v2-pq-hybrid` + OIDC JWKS parity; Free-Tier quotas: `120 req/min/IP`, `4 MiB` max packet, `250` commits/env, `5 MiB` storage/env, `64` invites/env, `100k req/day` platform allowance).
+
 ```sh
-# Start the zero-knowledge relay behind a TLS reverse proxy (Caddy/Nginx)
+# Opt in to the hosted Free-Tier zero-knowledge relay (or replace URL with your self-hosted relay)
+export NEXV_SYNC_URL=https://relay.rfaturriza.my.id
+
+# Or run your own self-hosted relay behind a TLS reverse proxy (Caddy/Nginx)
 nexv serve --bind 127.0.0.1:7474 --workers 4 --rate-limit 120 --data /var/lib/nexv
 
 # On a new device, publish a 10-minute pairing code
-nexv --url https://relay.example.com device pair
+nexv --url https://relay.rfaturriza.my.id device pair
 
 # On an admin device, grant access after verifying fingerprint out of band
-nexv --env prod --url https://relay.example.com grant alice --code <CODE> --fingerprint <FP> --role injector
+nexv --env prod --url https://relay.rfaturriza.my.id grant alice --code <CODE> --fingerprint <FP> --role injector
 
 # Revoke a member and rotate the environment DEK locally + push epoch bump
-nexv --env prod --url https://relay.example.com revoke alice
+nexv --env prod --url https://relay.rfaturriza.my.id revoke alice
 ```
 
 ### GitHub Actions & GitLab CI (Zero-Knowledge OIDC Policy Gate)
@@ -112,29 +117,30 @@ nexv --env prod --url https://relay.example.com revoke alice
 Issue a TTL-bounded machine injector pinned to a repository OIDC subject and audience:
 
 ```sh
-nexv --env prod --url https://relay.example.com machine issue github-prod \
+nexv --env prod --url https://relay.rfaturriza.my.id machine issue github-prod \
   --ttl 3600 \
   --oidc-issuer https://token.actions.githubusercontent.com \
   --oidc-subject "repo:rfaturriza/nexv-cli:environment:prod" \
-  --oidc-audience "https://relay.example.com" > machine-seed.hex
+  --oidc-audience "https://relay.rfaturriza.my.id" > machine-seed.hex
 ```
 
-Store `NEXV_MACHINE` in CI secrets, set `NEXV_SYNC_URL` and `NEXV_OIDC_AUDIENCE`, grant `id-token: write`, and run:
+Store `NEXV_MACHINE` in CI secrets, set `NEXV_SYNC_URL` and `NEXV_OIDC_AUDIENCE` (use your self-hosted URL if running your own relay), grant `id-token: write`, and run:
 
 ```yaml
 - uses: rfaturriza/nexv-cli/actions/setup-nexv@v1
 - run: nexv --env prod run -- ./deploy.sh
   env:
     NEXV_MACHINE: ${{ secrets.NEXV_MACHINE }}
-    NEXV_SYNC_URL: https://relay.example.com
-    NEXV_OIDC_AUDIENCE: https://relay.example.com
+    NEXV_SYNC_URL: https://relay.rfaturriza.my.id
+    NEXV_OIDC_AUDIENCE: https://relay.rfaturriza.my.id
 ```
 
 NEXV also supports HashiCorp Vault JWT auth via `NEXV_OIDC_VAULT_URL`, `NEXV_OIDC_ROLE`, and `NEXV_OIDC_PATH`, as well as explicit `--headless` passphrase mode (`nexv unlock --ttl 300` / `nexv lock` on Linux kernel keyutils).
 
 ## Self-Hosting the Sync Relay
 
-See [`Dockerfile`](Dockerfile), [`deploy/nexv-relay.service`](deploy/nexv-relay.service), and [`deploy/Caddyfile.example`](deploy/Caddyfile.example) for non-root container and systemd deployments behind TLS termination.
+- **Cloudflare Workers + Durable Objects (SQLite, Free Tier compatible)**: See [`cloud/cf-relay/README.md`](cloud/cf-relay/README.md) (`npx cf deploy`).
+- **VPS / Container (`nexv serve`)**: See [`Dockerfile`](Dockerfile), [`deploy/nexv-relay.service`](deploy/nexv-relay.service), and [`deploy/Caddyfile.example`](deploy/Caddyfile.example) for non-root container and systemd deployments behind TLS termination.
 
 ## Documentation & Security
 

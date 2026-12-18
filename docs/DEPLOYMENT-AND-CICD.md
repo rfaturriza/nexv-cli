@@ -2,15 +2,36 @@
 
 > 🌐 Available languages: [English](DEPLOYMENT-AND-CICD.md) • [Main README](../README.md) • [Bahasa Indonesia](i18n/README.id.md) • [简体中文](i18n/README.zh-CN.md) • [Español](i18n/README.es.md) • [日本語](i18n/README.ja.md) • [한국어](i18n/README.ko.md) • [Français](i18n/README.fr.md) • [Deutsch](i18n/README.de.md) • [Português (BR)](i18n/README.pt-BR.md) • [हिन्दी](i18n/README.hi.md) • [العربية](i18n/README.ar.md)
 
-This guide covers self-hosting the zero-knowledge sync relay (`nexv serve`), pairing devices, managing team RBAC, and integrating CI/CD pipelines with the Zero-Knowledge OIDC Policy Gate or HashiCorp Vault.
+This guide covers using the hosted Free-Tier Cloudflare Workers relay (`https://relay.rfaturriza.my.id`), self-hosting the zero-knowledge sync relay (`cloud/cf-relay/` or `nexv serve`), pairing devices, managing team RBAC, and integrating CI/CD pipelines with the Zero-Knowledge OIDC Policy Gate or HashiCorp Vault.
 
 ---
 
-## 1. Self-Hosting the Zero-Knowledge Relay
+## 1. Hosted Free-Tier & Self-Hosted Zero-Knowledge Relay
 
-The relay stores only public keys, dual-signed (`Ed25519 + ML-DSA-65` for PQ devices) revision commits, hybrid/classical wrapped DEKs, and AES-256-GCM ciphertexts in `relay.sqlite` (WAL mode, `0600` permissions). It exposes two endpoints:
-- `GET /healthz` → `200 {"status":"ok"}`
+The relay stores only public keys, dual-signed (`Ed25519 + ML-DSA-65` for PQ devices) revision commits, hybrid/classical wrapped DEKs, and AES-256-GCM ciphertexts (`relay.sqlite` WAL mode in `nexv serve`, or Durable Objects SQLite in `cloud/cf-relay/`). It exposes two endpoints:
+- `GET /healthz` → `200 {"status":"ok",...}`
 - `POST /v1/sync` → authenticated signed packet exchange (`<= 4 MiB`)
+
+### Hosted Free-Tier Relay (`https://relay.rfaturriza.my.id`)
+
+Local offline mode stays the default; pass `--url` or set `NEXV_SYNC_URL` to opt in without hosting your own server:
+
+```sh
+curl -fsS https://relay.rfaturriza.my.id/healthz
+export NEXV_SYNC_URL=https://relay.rfaturriza.my.id
+nexv sync
+```
+
+Hosted Cloudflare Workers + Durable Objects (SQLite) guardrails:
+
+| Limit | Configured Value | Notes |
+| --- | --- | --- |
+| Per-IP Rate Limit | `120 req/min/IP` | Returns `HTTP 429` + `Retry-After: 60` |
+| Max Packet Size | `4 MiB` (`4,194,304` bytes) | Rejects oversized packets with `HTTP 413` |
+| Max Commits per Scope | `250` commits / `(project, env)` | Isolated Durable Object per scope (`HTTP 409` on cap) |
+| Max Storage per Scope | `5 MiB` (`5,242,880` bytes) | Bounded SQLite commit + index usage |
+| Max Active Invitations | `64` / scope (`10,000` seen nonces) | Expired nonces/invitations cleaned automatically via DO `alarm()` |
+| Cloudflare Workers Free Plan | `100k req/day` (`5 GB` DO SQLite total) | Platform-wide shared Free-Tier allowance |
 
 ### Option A: Systemd + Caddy TLS Reverse Proxy (Recommended for VPS)
 
@@ -45,6 +66,20 @@ docker run -d --name nexv-relay \
 ```
 
 > **Note**: [`Dockerfile`](../Dockerfile) passes `--bind 0.0.0.0:7474 --allow-non-loopback`. Always terminate TLS in front of the container so relay traffic is HTTPS end-to-end; `nexv` CLI clients refuse non-loopback `http://` URLs.
+
+### Option C: Self-Hosting on Cloudflare Workers + Durable Objects (SQLite)
+
+Deploy your own serverless relay on Cloudflare Workers Free tier (custom domain, `120 req/min/IP`, `v2-pq-hybrid` + OIDC JWKS verification):
+
+1. Update `accountId` and `worker.domains` in [`cloud/cf-relay/cloudflare.config.ts`](../cloud/cf-relay/cloudflare.config.ts).
+2. Verify and deploy with the `cf` CLI (see [`cloud/cf-relay/README.md`](../cloud/cf-relay/README.md)):
+   ```sh
+   cd cloud/cf-relay
+   npm install
+   npm run check
+   npm test
+   npx cf deploy
+   ```
 
 ---
 

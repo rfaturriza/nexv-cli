@@ -169,7 +169,7 @@
             <span class="term-line"><span class="term-prompt">$</span> <span class="term-cmd">nexv --env prod machine issue gh-deploy --ttl 3600 \</span></span>
             <span class="term-line"><span class="term-cmd">  --oidc-issuer https://token.actions.githubusercontent.com \</span></span>
             <span class="term-line"><span class="term-cmd">  --oidc-subject "repo:org/app:environment:prod" \</span></span>
-            <span class="term-line"><span class="term-cmd">  --oidc-audience "https://relay.example.com" | gh secret set NEXV_MACHINE</span></span>
+            <span class="term-line"><span class="term-cmd">  --oidc-audience "https://relay.rfaturriza.my.id" | gh secret set NEXV_MACHINE</span></span>
             <span class="term-line term-ok">Pinned OIDC claims inside hybrid X25519 + ML-KEM-768 DEK context</span>
             <span class="term-line">&nbsp;</span>
             <span class="term-line term-muted"># Relay enforces JWKS RS256/ES384 + exp/iss/sub/aud before commit sync</span>
@@ -324,11 +324,11 @@
               </div>
               <span class="tag-chip">Zero-Knowledge Relay</span>
             </div>
-            <h3>Dual-Signed Team Sync, OIDC Policy Gate &amp; Headless Unlock</h3>
+            <h3>Dual-Signed Team Sync, Cloud Free Tier &amp; OIDC Policy Gate</h3>
             <p>
-              Self-host <code>nexv serve</code> (<code>&le; 4 MiB</code> replay-protected packets, WAL SQLite). The relay never handles plaintext or DEKs—it only verifies dual-signed commits, member rotations, and OIDC JWKS assertions (<code>RS256</code>–<code>ES384</code> via <code>aws-lc-rs</code>) pinned in each CI machine's wrapped DEK context. Supports HashiCorp Vault JWT exchange and Linux kernel <code>linux-keyutils</code> TTL sessions.
+              Local offline execution stays the default, or opt into the hosted Free-Tier Cloudflare Workers + Durable Objects relay at <code>https://relay.rfaturriza.my.id</code> (or self-host via <code>cloud/cf-relay/</code> / <code>nexv serve</code>). Relays never hold plaintext or DEKs—only dual-signed commits (<code>&le; 4 MiB</code>), PQ pairings, and OIDC JWKS assertions (<code>RS256</code>–<code>ES384</code>) pinned per environment.
             </p>
-            <div class="card-code"><code>nexv --url https://relay.example.com sync  # + nexv grant / revoke / device pair</code></div>
+            <div class="card-code"><code>nexv --url https://relay.rfaturriza.my.id sync  # or self-host nexv serve</code></div>
           </article>
         </div>
       </div>
@@ -387,7 +387,7 @@
               <text x="278" y="228" fill="#94A3B8" font-family="JetBrains Mono, monospace" font-size="11">Every 100x: + ML-DSA-65</text>
 
               <rect x="538" y="160" width="408" height="86" rx="12" fill="#0F172A" stroke="#475569" stroke-width="1.5"/>
-              <text x="554" y="186" fill="#22C55E" font-family="JetBrains Mono, monospace" font-size="12" font-weight="700">ZERO-KNOWLEDGE RELAY SYNC (nexv serve)</text>
+              <text x="554" y="186" fill="#22C55E" font-family="JetBrains Mono, monospace" font-size="12" font-weight="700">ZERO-KNOWLEDGE RELAY (Cloudflare Free / nexv serve)</text>
               <text x="554" y="208" fill="#F8FAFC" font-family="IBM Plex Sans, sans-serif" font-size="13.5" font-weight="500">Dual-signed Commit &amp; Invitation + OIDC JWKS Gate</text>
               <text x="554" y="228" fill="#94A3B8" font-family="JetBrains Mono, monospace" font-size="11">Monotonic alg_suite: v1 -&gt; v2-pq-hybrid only</text>
 
@@ -566,6 +566,7 @@
             <button id="it-win" class="tab-btn" type="button" role="tab" aria-selected="false" aria-controls="ip-win" tabindex="-1">Scoop &amp; WinGet</button>
             <button id="it-linux" class="tab-btn" type="button" role="tab" aria-selected="false" aria-controls="ip-linux" tabindex="-1">Debian / RHEL</button>
             <button id="it-ci" class="tab-btn" type="button" role="tab" aria-selected="false" aria-controls="ip-ci" tabindex="-1">GitHub Actions</button>
+            <button id="it-cloud" class="tab-btn" type="button" role="tab" aria-selected="false" aria-controls="ip-cloud" tabindex="-1">Cloud Sync (Free)</button>
             <button id="it-cargo" class="tab-btn" type="button" role="tab" aria-selected="false" aria-controls="ip-cargo" tabindex="-1">Source (Cargo)</button>
             <button id="it-verify" class="tab-btn" type="button" role="tab" aria-selected="false" aria-controls="ip-verify" tabindex="-1">Cosign Verify</button>
           </div>
@@ -623,13 +624,27 @@ steps:
   - run: nexv --env prod run -- ./deploy.sh
     env:
       NEXV_MACHINE: ${{ secrets.NEXV_MACHINE }}
-      NEXV_SYNC_URL: https://relay.example.com
-      NEXV_OIDC_AUDIENCE: https://relay.example.com</code></pre>
+      NEXV_SYNC_URL: https://relay.rfaturriza.my.id
+      NEXV_OIDC_AUDIENCE: https://relay.rfaturriza.my.id</code></pre>
               <button class="copy-btn" type="button" data-copy-target="code-ci" aria-label="Copy GitHub Actions workflow snippet">
                 <span data-copy-label>Copy</span>
               </button>
             </div>
-            <p class="install-note"><code>setup-nexv@v1</code> automatically resolves the latest release, checks SHA-256 digests, and verifies Cosign bundles when available.</p>
+            <p class="install-note"><code>setup-nexv@v1</code> automatically resolves the latest release, checks SHA-256 digests, and verifies Cosign bundles when available. Uses the hosted Free-Tier relay above, or swap in your self-hosted relay origin identically.</p>
+          </div>
+
+          <div id="ip-cloud" class="install-panel" role="tabpanel" aria-labelledby="it-cloud" hidden>
+            <div class="code-block-wrap">
+              <pre id="code-cloud"><code>curl -fsS https://relay.rfaturriza.my.id/healthz
+export NEXV_SYNC_URL=https://relay.rfaturriza.my.id
+
+nexv sync
+nexv device pair</code></pre>
+              <button class="copy-btn" type="button" data-copy-target="code-cloud" aria-label="Copy Free-Tier Cloud Sync commands">
+                <span data-copy-label>Copy</span>
+              </button>
+            </div>
+            <p class="install-note">Opt-in hosted zero-knowledge relay on Cloudflare Workers + Durable Objects (SQLite); local offline mode stays the default. Free-Tier quotas: <code>120 req/min/IP</code>, <code>4 MiB</code> max packet, <code>250</code> commits/env, <code>5 MiB</code> storage/env, <code>64</code> invites/env, and <code>100k req/day</code> Workers Free plan. Prefer self-hosting? Deploy <a href="https://github.com/rfaturriza/nexv-cli/tree/main/cloud/cf-relay" target="_blank" rel="noopener noreferrer"><code>cloud/cf-relay/</code></a> or <code>nexv serve</code>.</p>
           </div>
 
           <div id="ip-cargo" class="install-panel" role="tabpanel" aria-labelledby="it-cargo" hidden>
@@ -684,7 +699,7 @@ sha256sum -c SHA256SUMS.txt --ignore-missing</code></pre>
           </a>
           <a class="doc-card reveal-item" href="https://github.com/rfaturriza/nexv-cli/blob/main/docs/DEPLOYMENT-AND-CICD.md" target="_blank" rel="noopener noreferrer">
             <h3>Relay &amp; CI/CD Guide</h3>
-            <p>Self-hosting <code>nexv serve</code> with systemd/Caddy or Docker, PQ migrations, OIDC Policy Gate, and Vault JWT.</p>
+            <p>Hosted Free-Tier Cloudflare Workers relay (<code>relay.rfaturriza.my.id</code>), self-hosting via <code>cloud/cf-relay/</code> or <code>nexv serve</code>, PQ migrations, OIDC Policy Gate, and Vault JWT.</p>
             <span class="doc-cta">docs/DEPLOYMENT-AND-CICD.md &rarr;</span>
           </a>
           <a class="doc-card reveal-item" href="https://github.com/rfaturriza/nexv-cli/blob/main/SECURITY.md" target="_blank" rel="noopener noreferrer">

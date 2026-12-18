@@ -334,3 +334,86 @@ fn v1_to_v2_pq_upgrade_and_hybrid_audit_checkpoint() -> Result<()> {
     assert!(Cli::try_parse_from(["nexv", "audit", "checkpoint"]).is_ok());
     Ok(())
 }
+
+#[test]
+#[ignore = "requires NEXV_LIVE_RELAY_URL live HTTPS relay"]
+fn live_relay_smoke() -> Result<()> {
+    let url =
+        std::env::var("NEXV_LIVE_RELAY_URL").context("set NEXV_LIVE_RELAY_URL to run test")?;
+
+    let alice = Fixture::new()?;
+    let bob = Fixture::new()?;
+
+    alice.run(&["init"], false)?;
+    let source = alice.project.join(".env");
+    fs::write(&source, b"CF_LIVE_SMOKE=pq-cloud-smoke-value\n")?;
+    alice.run(&["import", source.to_str().unwrap(), "--shred"], false)?;
+    assert!(!source.exists());
+    assert_eq!(alice.run(&["--url", &url, "sync"], false)?, 0);
+
+    fs::copy(
+        alice.project.join("nexv.toml"),
+        bob.project.join("nexv.toml"),
+    )?;
+    let bob_cfg = Config::read(&bob.project)?;
+    let bob_scope = bob_cfg.scope("dev")?;
+    let bob_id = Identity::from_seed(&bob.seed)?;
+    let project = nexv_sync::Project::new(&bob_cfg, "dev")?;
+    let invite = nexv_sync::Client::new(&url, project, &bob_id)?.pair()?;
+    let fp = invite.device.pairing_fingerprint()?;
+
+    assert_eq!(
+        alice.run(
+            &[
+                "--url",
+                &url,
+                "grant",
+                "bob",
+                "--code",
+                &invite.code,
+                "--fingerprint",
+                &fp,
+                "--role",
+                "viewer",
+            ],
+            false,
+        )?,
+        0
+    );
+
+    assert_eq!(bob.run(&["--url", &url, "sync"], false)?, 0);
+    assert_eq!(bob.run(&["get", "CF_LIVE_SMOKE"], false)?, 0);
+
+    let bob_cache = Repository::open(&bob.data)?
+        .load(&bob_scope, &bob_id)?
+        .context("bob synced cache")?;
+    assert_eq!(
+        bob_cache.state.alg_suite,
+        nexv_vault::AlgSuite::V2X25519MlKem768Aes256Gcm
+    );
+    assert_eq!(bob_cache.state.epoch, 1);
+    let bob_dek = bob_cache.state.unlock(&bob_id, nexv_sync::now()?)?;
+    assert_eq!(
+        bob_cache.state.read(&bob_dek, "CF_LIVE_SMOKE")?.expose(),
+        b"pq-cloud-smoke-value"
+    );
+
+    assert_eq!(alice.run(&["--url", &url, "revoke", "bob"], false)?, 0);
+    assert!(bob.run(&["--url", &url, "sync"], false).is_err());
+
+    let alice_id = Identity::from_seed(&alice.seed)?;
+    let alice_scope = Config::read(&alice.project)?.scope("dev")?;
+    let alice_cache = Repository::open(&alice.data)?
+        .load(&alice_scope, &alice_id)?
+        .context("alice rotated cache")?;
+    assert_eq!(alice_cache.state.epoch, 2);
+    let alice_dek = alice_cache.state.unlock(&alice_id, nexv_sync::now()?)?;
+    assert_eq!(
+        alice_cache
+            .state
+            .read(&alice_dek, "CF_LIVE_SMOKE")?
+            .expose(),
+        b"pq-cloud-smoke-value"
+    );
+    Ok(())
+}

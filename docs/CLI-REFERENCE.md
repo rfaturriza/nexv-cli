@@ -13,7 +13,7 @@ Global flags apply before or after subcommands:
 | Flag | Default | Description |
 | --- | --- | --- |
 | `--env <ENV>` | `dev` | Target environment (`1..=64` ASCII alphanumeric, `_`, `-`). |
-| `--url <URL>` | `NEXV_SYNC_URL` | Relay HTTPS origin (or numeric loopback `http://127.0.0.1:<port>` / `http://[::1]:<port>`). |
+| `--url <URL>` | `NEXV_SYNC_URL` | Relay HTTPS origin (e.g., hosted Free-Tier `https://relay.rfaturriza.my.id` or self-hosted / numeric loopback `http://127.0.0.1:<port>` / `http://[::1]:<port>`). |
 | `--headless` | `false` | Create/open a passphrase-encrypted `device.json` instead of the OS keyring. |
 | `--passphrase-stdin` | `false` | Read the headless device passphrase from the first line of `stdin`. |
 | `-h`, `--help` | — | Print help information. |
@@ -113,6 +113,8 @@ Verifies the full chain first, then filters and exports events:
 ---
 
 ### Team Sync, RBAC & CI Machines
+
+> Synchronization is strictly opt-in (local offline storage stays the default). When `--url` / `NEXV_SYNC_URL` is set to the hosted Free-Tier Cloudflare Workers + Durable Objects relay (`https://relay.rfaturriza.my.id`), limits are `120 req/min/IP`, `4 MiB` max packet, `250` commits/env, `5 MiB` storage/env, `64` active invitations/env, and `100k req/day` platform allowance. Self-hosting remains supported via [`cloud/cf-relay/`](../cloud/cf-relay/README.md) or `nexv serve`.
 
 #### `nexv sync [--accept-remote]`
 Pulls signed commits from `--url` / `NEXV_SYNC_URL`, verifies Ed25519 + ML-DSA-65 author signatures (for `v2` devices), commit hash chain, monotonic `alg_suite`, and DEK rotation rules locally, and pushes local dirty commits when no conflict exists (`<= 4 MiB` packet limit). Use `--accept-remote` to discard unpushed local edits after inspecting remote conflicts.
