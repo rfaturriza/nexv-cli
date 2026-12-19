@@ -30,7 +30,7 @@ Neither the Free Tier nor paid Pro / Team tiers ever receive plaintext secrets, 
 
 > **Staying on Free Tier Indefinitely:** Owner admins can run `nexv vault compact` at any time (and `nexv doctor` warns automatically when a scope reaches `>= 80%` of `max_commits_per_scope`) to atomically squash remote history into 1 owner-signed `nexv/v2/checkpoint` commit without mutating secrets or epoch.
 >
-> **Published Pricing & Legal Policies:** Public tier pricing, cancellation rules, and 14-day refund details are published at [`rfaturriza.my.id/nexv#pricing`](https://rfaturriza.my.id/nexv#pricing), [`/terms`](https://rfaturriza.my.id/terms), [`/privacy`](https://rfaturriza.my.id/privacy), and [`/refund`](https://rfaturriza.my.id/refund).
+> **Published Pricing & Legal Policies:** Public tier pricing is published at [`nexv.rfaturriza.my.id/pricing/`](https://nexv.rfaturriza.my.id/pricing/), with RizzDev Studio terms and policies at [`/terms`](https://rfaturriza.my.id/terms), [`/privacy`](https://rfaturriza.my.id/privacy), and [`/refund`](https://rfaturriza.my.id/refund).
 
 ---
 

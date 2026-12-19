@@ -1,4 +1,4 @@
 User-agent: *
 Allow: /
 
-Sitemap: https://rfaturriza.github.io/nexv-cli/
+Sitemap: https://nexv.rfaturriza.my.id/

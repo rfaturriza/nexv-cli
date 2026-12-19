@@ -249,11 +249,42 @@
     });
   }
 
+  function initBillingToggle() {
+    var buttons = document.querySelectorAll(".billing-btn[data-billing]");
+    if (buttons.length === 0) return;
+
+    var nums = document.querySelectorAll(".tier-price-num");
+    var units = document.querySelectorAll(".tier-price-unit");
+    var statusEl = document.getElementById("copy-status");
+
+    buttons.forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        var mode = btn.getAttribute("data-billing") || "monthly";
+        buttons.forEach(function (b) {
+          b.setAttribute("aria-pressed", b === btn ? "true" : "false");
+        });
+        nums.forEach(function (el) {
+          var next = el.getAttribute(mode === "annual" ? "data-annual" : "data-monthly");
+          if (next !== null) el.textContent = next;
+        });
+        units.forEach(function (el) {
+          var unit = el.getAttribute(mode === "annual" ? "data-annual-unit" : "data-monthly-unit");
+          if (unit !== null) el.textContent = unit;
+        });
+        if (statusEl) {
+          statusEl.textContent =
+            mode === "annual" ? "Switched pricing view to annual billing." : "Switched pricing view to monthly billing.";
+        }
+      });
+    });
+  }
+
   document.addEventListener("DOMContentLoaded", function () {
     initReveal();
     initTabs();
     initCopyButtons();
     initMobileNav();
     initTerminalReplay();
+    initBillingToggle();
   });
 })();

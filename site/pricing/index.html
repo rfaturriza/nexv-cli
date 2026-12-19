@@ -1,0 +1,378 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Pricing — NEXV CLI &amp; Zero-Knowledge Cloud Relay</title>
+  <meta name="description" content="NEXV CLI local offline mode is free forever ($0). Opt into the zero-knowledge Cloudflare Workers relay: Free ($0), Pro ($9/mo or $90/yr), or Team ($29/mo or $290/yr).">
+  <meta name="theme-color" content="#0F172A">
+  <link rel="canonical" href="https://nexv.rfaturriza.my.id/pricing/">
+
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://nexv.rfaturriza.my.id/pricing/">
+  <meta property="og:title" content="NEXV CLI Pricing — Offline Forever Free, Pro &amp; Team Cloud Relay">
+  <meta property="og:description" content="Transparent per-project relay quotas on Cloudflare Workers + D1 without exposing plaintext secrets or PII.">
+  <meta property="og:image" content="https://nexv.rfaturriza.my.id/og-card.svg">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="NEXV CLI &amp; Cloud Relay Pricing">
+  <meta name="twitter:description" content="Local Offline $0, Hosted Free $0, Hosted Pro $9/mo, Hosted Team $29/mo — keyed strictly on opaque project_id.">
+  <meta name="twitter:image" content="https://nexv.rfaturriza.my.id/og-card.svg">
+
+  <link rel="icon" type="image/svg+xml" href="../favicon.svg">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap">
+  <link rel="stylesheet" href="../styles.css">
+  <script defer src="../app.js"></script>
+</head>
+<body>
+  <a class="skip-link" href="#main-content">Skip to main content</a>
+  <div id="copy-status" class="sr-only" aria-live="polite"></div>
+
+  <header class="site-header">
+    <div class="container nav-inner">
+      <div class="brand-group">
+        <a class="brand-link" href="../" aria-label="NEXV CLI home">
+          <svg width="28" height="28" viewBox="0 0 64 64" fill="none" aria-hidden="true">
+            <rect width="64" height="64" rx="14" fill="#0F172A"/>
+            <path d="M32 10L50 18V31C50 42.5 42.1 51.4 32 54.5C21.9 51.4 14 42.5 14 31V18L32 10Z" fill="#1B2336" stroke="#22C55E" stroke-width="3" stroke-linejoin="round"/>
+            <path d="M24 38V26L34 38V26" stroke="#F8FAFC" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
+            <circle cx="40.5" cy="26" r="2.75" fill="#22C55E"/>
+          </svg>
+          <span>NEXV</span>
+        </a>
+        <a class="version-pill" href="https://github.com/rfaturriza/nexv-cli/releases/tag/v1.2.0" target="_blank" rel="noopener noreferrer">v1.2.0 PQ</a>
+      </div>
+
+      <nav aria-label="Primary navigation">
+        <ul class="nav-links">
+          <li><a href="../#security-controls">Security</a></li>
+          <li><a href="../#architecture">Post-Quantum</a></li>
+          <li><a href="../#benchmarks">Benchmarks</a></li>
+          <li><a href="../#install">Install</a></li>
+          <li><a href="./" aria-current="page">Pricing</a></li>
+          <li><a href="../#docs">Docs</a></li>
+        </ul>
+      </nav>
+
+      <div class="nav-actions">
+        <a class="btn btn-secondary btn-sm" href="https://github.com/rfaturriza/nexv-cli" target="_blank" rel="noopener noreferrer">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M9 19c-5 1.5-5-2.5-7-3m14 6v-3.87a3.37 3.37 0 0 0-.94-2.61c3.14-.35 6.44-1.54 6.44-7A5.44 5.44 0 0 0 20 4.77 5.07 5.07 0 0 0 19.91 1S18.73.65 16 2.48a13.38 13.38 0 0 0-7 0C6.27.65 5.09 1 5.09 1A5.07 5.07 0 0 0 5 4.77a5.44 5.44 0 0 0-1.5 3.78c0 5.42 3.3 6.61 6.44 7A3.37 3.37 0 0 0 9 18.13V22"/>
+          </svg>
+          <span>GitHub</span>
+        </a>
+        <button id="menu-toggle" class="menu-toggle" type="button" aria-expanded="false" aria-controls="mobile-nav" aria-label="Open navigation menu">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <line x1="3" y1="6" x2="21" y2="6"/>
+            <line x1="3" y1="12" x2="21" y2="12"/>
+            <line x1="3" y1="18" x2="21" y2="18"/>
+          </svg>
+        </button>
+      </div>
+    </div>
+
+    <div id="mobile-nav" class="mobile-nav" hidden>
+      <ul class="mobile-nav-list">
+        <li><a href="../">Overview</a></li>
+        <li><a href="../#security-controls">Security Controls</a></li>
+        <li><a href="../#architecture">Post-Quantum Architecture</a></li>
+        <li><a href="../#benchmarks">Benchmarks &amp; Matrix</a></li>
+        <li><a href="../#install">Multi-Platform Install</a></li>
+        <li><a href="./" aria-current="page">Cloud Relay Pricing</a></li>
+        <li><a href="../#docs">Documentation &amp; 11 Languages</a></li>
+      </ul>
+    </div>
+  </header>
+
+  <main id="main-content">
+    <section class="pricing-hero">
+      <div class="container">
+        <div class="pricing-hero-row">
+          <div>
+            <span class="section-kicker">Zero-Knowledge Cloud Relay &middot; relay.rfaturriza.my.id</span>
+            <h1 class="hero-title" style="margin-bottom: 12px;">
+              Free Offline Forever.<br><span class="accent">Scale Relay Quotas</span> When Ready.
+            </h1>
+            <p class="hero-lead" style="margin-bottom: 0; max-width: 64ch;">
+              Local execution in <code>nexv</code> is 100% offline and open source under <code>MIT OR Apache-2.0</code>. Opt into hosted encrypted sync on Cloudflare Workers + Durable Objects &mdash; free for small teams, or upgrade headroom per opaque <code>project_id</code>.
+            </p>
+          </div>
+
+          <div class="billing-toggle" role="group" aria-label="Billing interval">
+            <button class="billing-btn" type="button" data-billing="monthly" aria-pressed="true">Monthly</button>
+            <button class="billing-btn" type="button" data-billing="annual" aria-pressed="false">Annual (Save ~17%)</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" style="padding-top: var(--space-xl);">
+      <div class="container">
+        <div class="tier-grid tier-grid--4">
+          <article class="tier-card reveal-item">
+            <span class="tier-badge">Default &middot; Open Source</span>
+            <div class="tier-header">
+              <h2>Local Offline</h2>
+            </div>
+            <div class="tier-price-row">
+              <span class="tier-price-num" data-monthly="$0" data-annual="$0">$0</span>
+              <span class="tier-price-unit" data-monthly-unit="forever" data-annual-unit="forever">forever</span>
+            </div>
+            <p class="tier-note">No account &middot; No network calls</p>
+            <p class="tier-desc">Complete secret vault on your workstation or CI runner inside local SQLite + OS Keyring.</p>
+            <ul class="tier-list">
+              <li>Unlimited secrets, projects &amp; environments</li>
+              <li><code>X25519 + ML-KEM-768</code> hybrid key wrapping</li>
+              <li>AI coding agent firewall hooks &amp; <code>nexv mcp-proxy</code></li>
+              <li>Local <code>BLAKE3 + Ed25519/ML-DSA-65</code> audit log</li>
+            </ul>
+            <div class="tier-cta">
+              <a class="btn btn-secondary btn-sm" href="../#install" style="width: 100%;">Install CLI v1.2.0</a>
+            </div>
+          </article>
+
+          <article class="tier-card reveal-item">
+            <span class="tier-badge">Zero-Knowledge Relay</span>
+            <div class="tier-header">
+              <h2>Hosted Free Tier</h2>
+            </div>
+            <div class="tier-price-row">
+              <span class="tier-price-num" data-monthly="$0" data-annual="$0">$0</span>
+              <span class="tier-price-unit" data-monthly-unit="/ month" data-annual-unit="/ year">/ month</span>
+            </div>
+            <p class="tier-note">No card required &middot; Compact anytime</p>
+            <p class="tier-desc">Serverless multi-device encrypted sync and CI OIDC delivery at <code>relay.rfaturriza.my.id</code>.</p>
+            <ul class="tier-list">
+              <li><code>250</code> commits &amp; <code>5 MiB</code> per <code>(project, env)</code></li>
+              <li><code>64</code> pending invites &amp; <code>10,000</code> replay nonces</li>
+              <li>Squash history anytime with <code>nexv vault compact</code></li>
+              <li>GitHub / GitLab / K8s OIDC JWKS Policy Gate</li>
+            </ul>
+            <div class="tier-cta">
+              <a class="btn btn-secondary btn-sm" href="../#install" style="width: 100%;">Configure Free Relay</a>
+            </div>
+          </article>
+
+          <article class="tier-card tier-card--featured reveal-item">
+            <span class="tier-badge tier-badge--accent">Most Popular</span>
+            <div class="tier-header">
+              <h2>Hosted Pro</h2>
+            </div>
+            <div class="tier-price-row">
+              <span class="tier-price-num" data-monthly="$9" data-annual="$90">$9</span>
+              <span class="tier-price-unit" data-monthly-unit="/ month" data-annual-unit="/ year">/ month</span>
+            </div>
+            <p class="tier-note">$7.50/mo billed annually (~17% off)</p>
+            <p class="tier-desc">20x commit history and 10x encrypted storage per scope for active shipping engineering teams.</p>
+            <ul class="tier-list">
+              <li><code>5,000</code> commits &amp; <code>50 MiB</code> per <code>(project, env)</code></li>
+              <li><code>256</code> pending invites &amp; <code>50,000</code> replay nonces</li>
+              <li>Keyed strictly on opaque 64-hex <code>project_id</code> in D1</li>
+              <li>14-day direct web subscription refund guarantee</li>
+            </ul>
+            <div class="tier-cta">
+              <a class="btn btn-primary btn-sm" href="mailto:me@rfaturriza.my.id?subject=NEXV%20Cloud%20Relay%20Pro%20Plan%20($9/mo)" style="width: 100%;">Request Pro Activation</a>
+            </div>
+          </article>
+
+          <article class="tier-card reveal-item">
+            <span class="tier-badge">Organization Scale</span>
+            <div class="tier-header">
+              <h2>Hosted Team</h2>
+            </div>
+            <div class="tier-price-row">
+              <span class="tier-price-num" data-monthly="$29" data-annual="$290">$29</span>
+              <span class="tier-price-unit" data-monthly-unit="/ month" data-annual-unit="/ year">/ month</span>
+            </div>
+            <p class="tier-note">$24.17/mo billed annually (~17% off)</p>
+            <p class="tier-desc">High-throughput OIDC CI/CD delivery and massive history headroom for multi-environment orgs.</p>
+            <ul class="tier-list">
+              <li><code>25,000</code> commits &amp; <code>250 MiB</code> per <code>(project, env)</code></li>
+              <li><code>512</code> pending invites &amp; <code>100,000</code> replay nonces</li>
+              <li>Priority onboarding &amp; relay support via email</li>
+              <li>Self-host parity with open-source <code>cloud/cf-relay/</code></li>
+            </ul>
+            <div class="tier-cta">
+              <a class="btn btn-secondary btn-sm" href="mailto:me@rfaturriza.my.id?subject=NEXV%20Cloud%20Relay%20Team%20Plan%20($29/mo)" style="width: 100%;">Request Team Activation</a>
+            </div>
+          </article>
+        </div>
+
+        <div class="compliance-note reveal-item">
+          Operated by <a href="https://rfaturriza.my.id" target="_blank" rel="noopener noreferrer">RizzDev Studio</a> (Rizky Faturriza, Indonesia). Paid web subscriptions include our <a href="https://rfaturriza.my.id/refund" target="_blank" rel="noopener noreferrer">14-day refund policy</a>, immediate cancellation in <a href="https://rfaturriza.my.id/terms" target="_blank" rel="noopener noreferrer">Terms of Service</a>, zero-PII relay entitlements per our <a href="https://rfaturriza.my.id/privacy" target="_blank" rel="noopener noreferrer">Privacy Policy</a>, and direct support at <a href="mailto:me@rfaturriza.my.id">me@rfaturriza.my.id</a>.
+        </div>
+      </div>
+    </section>
+
+    <section id="quota-matrix" class="section" style="padding-top: 0;">
+      <div class="container">
+        <div class="section-header">
+          <span class="section-kicker">Quota &amp; Crypto Matrix</span>
+          <h2 class="section-title">Exact Limits Enforced by <code>relay.rfaturriza.my.id</code></h2>
+          <p class="section-subtitle">
+            Every tier runs identical NIST FIPS 203/204 Post-Quantum cryptography. Upgrading only expands per-scope Durable Object &amp; D1 storage ceilings without ever exposing secret plaintext.
+          </p>
+        </div>
+
+        <div class="table-scroll reveal-item">
+          <table class="compare-table">
+            <caption class="sr-only">Quota and security specification across Local Offline, Hosted Free, Hosted Pro, and Hosted Team plans</caption>
+            <thead>
+              <tr>
+                <th scope="col">Capability / Quota</th>
+                <th scope="col">Local Offline ($0)</th>
+                <th scope="col">Hosted Free ($0)</th>
+                <th scope="col" class="col-nexv">Hosted Pro ($9/mo)</th>
+                <th scope="col">Hosted Team ($29/mo)</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <th scope="row">Default price</th>
+                <td><code>$0</code> forever</td>
+                <td><code>$0</code> (no card)</td>
+                <td class="col-nexv"><code>$9/mo</code> or <code>$90/yr</code></td>
+                <td><code>$29/mo</code> or <code>$290/yr</code></td>
+              </tr>
+              <tr>
+                <th scope="row">Commits per <code>(project, env)</code></th>
+                <td>Unlimited local SQLite</td>
+                <td><code>250</code> (squash via <code>nexv vault compact</code>)</td>
+                <td class="col-nexv"><code>5,000</code></td>
+                <td><code>25,000</code></td>
+              </tr>
+              <tr>
+                <th scope="row">Encrypted storage per scope</th>
+                <td>Unlimited local disk</td>
+                <td><code>5 MiB</code> (<code>5,242,880</code> B)</td>
+                <td class="col-nexv"><code>50 MiB</code> (<code>52,428,800</code> B)</td>
+                <td><code>250 MiB</code> (<code>262,144,000</code> B)</td>
+              </tr>
+              <tr>
+                <th scope="row">Pending device invitations</th>
+                <td>N/A</td>
+                <td><code>64</code> / scope</td>
+                <td class="col-nexv"><code>256</code> / scope</td>
+                <td><code>512</code> / scope</td>
+              </tr>
+              <tr>
+                <th scope="row">Replay nonce window</th>
+                <td>N/A</td>
+                <td><code>10,000</code> / scope</td>
+                <td class="col-nexv"><code>50,000</code> / scope</td>
+                <td><code>100,000</code> / scope</td>
+              </tr>
+              <tr>
+                <th scope="row">Max signed packet size</th>
+                <td>Unlimited</td>
+                <td><code>4 MiB</code> (<code>4,194,304</code> B)</td>
+                <td class="col-nexv"><code>4 MiB</code> (<code>4,194,304</code> B)</td>
+                <td><code>4 MiB</code> (<code>4,194,304</code> B)</td>
+              </tr>
+              <tr>
+                <th scope="row">Rate limit &amp; Edge WAF</th>
+                <td>Local process speed</td>
+                <td><code>120 req / 60s</code> per IP + Edge WAF</td>
+                <td class="col-nexv"><code>120 req / 60s</code> per IP + Edge WAF</td>
+                <td><code>120 req / 60s</code> per IP + Edge WAF</td>
+              </tr>
+              <tr>
+                <th scope="row">Envelope &amp; signing suite</th>
+                <td><code>X25519 + ML-KEM-768</code></td>
+                <td><code>X25519 + ML-KEM-768</code> / <code>Ed25519 + ML-DSA-65</code></td>
+                <td class="col-nexv">Same</td>
+                <td>Same</td>
+              </tr>
+              <tr>
+                <th scope="row">CI/CD OIDC Policy Gate</th>
+                <td>N/A</td>
+                <td>GitHub / GitLab / Kubernetes JWKS</td>
+                <td class="col-nexv">Supported</td>
+                <td>Supported</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <section id="faq" class="section" style="padding-top: 0;">
+      <div class="container">
+        <div class="section-header">
+          <span class="section-kicker">Billing &amp; Zero-Knowledge FAQ</span>
+          <h2 class="section-title">How Paid Relay Entitlements Work</h2>
+        </div>
+
+        <div class="faq-grid">
+          <article class="faq-card reveal-item">
+            <h3>Does upgrading reveal secrets or user emails to RizzDev Studio?</h3>
+            <p>
+              No. Cloudflare D1 entitlement records store only your opaque 64-character hex <code>project_id</code> (derived client-side via BLAKE3) and quota numbers. Your plaintext secret values, key names, passphrases, and private keys never leave your local device.
+            </p>
+          </article>
+
+          <article class="faq-card reveal-item">
+            <h3>Can we stay on the Hosted Free Tier indefinitely?</h3>
+            <p>
+              Yes. When a scope nears 250 commits, <code>nexv doctor</code> warns you automatically at &ge;80% usage. Owners can run <code>nexv vault compact</code> at any time to atomically squash remote history into 1 owner-signed <code>nexv/v2/checkpoint</code> commit without rotating secrets.
+            </p>
+          </article>
+
+          <article class="faq-card reveal-item">
+            <h3>What happens if a Pro or Team subscription cancels?</h3>
+            <p>
+              Cancel anytime before renewal. Your scope reverts gracefully to Free Tier quotas while preserving existing encrypted commits and local SQLite vaults &mdash; you never lose access to your secrets.
+            </p>
+          </article>
+
+          <article class="faq-card reveal-item">
+            <h3>Can we self-host the exact same relay on our own Cloudflare account?</h3>
+            <p>
+              Yes. The full TypeScript Worker, Durable Object, D1 migration, and test suite live open-source inside <a href="https://github.com/rfaturriza/nexv-cli/tree/main/cloud/cf-relay" target="_blank" rel="noopener noreferrer"><code>cloud/cf-relay/</code></a>, alongside Docker/self-hosted <code>nexv serve</code>.
+            </p>
+          </article>
+
+          <article class="faq-card reveal-item">
+            <h3>What is the refund policy on Pro and Team plans?</h3>
+            <p>
+              Direct web subscriptions include a <a href="https://rfaturriza.my.id/refund" target="_blank" rel="noopener noreferrer">14-day full refund window</a>. Email <a href="mailto:me@rfaturriza.my.id">me@rfaturriza.my.id</a> with your receipt or <code>project_id</code> for fast assistance.
+            </p>
+          </article>
+
+          <article class="faq-card reveal-item">
+            <h3>Inspect full architecture &amp; webhook contract</h3>
+            <p>
+              Read the complete D1 schema and pure-WebCrypto webhook specification in <a href="https://github.com/rfaturriza/nexv-cli/blob/main/docs/PRO-TIER-ARCHITECTURE.md" target="_blank" rel="noopener noreferrer"><code>docs/PRO-TIER-ARCHITECTURE.md</code></a> or check live relay status at <a href="https://relay.rfaturriza.my.id/healthz" target="_blank" rel="noopener noreferrer"><code>/healthz</code></a>.
+            </p>
+          </article>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <div class="footer-top">
+        <a class="brand-link" href="../">
+          <span>NEXV CLI</span>
+        </a>
+        <ul class="footer-links">
+          <li><a href="../">Overview</a></li>
+          <li><a href="https://github.com/rfaturriza/nexv-cli" target="_blank" rel="noopener noreferrer">Repository</a></li>
+          <li><a href="https://github.com/rfaturriza/nexv-cli/releases/tag/v1.2.0" target="_blank" rel="noopener noreferrer">Releases (v1.2.0)</a></li>
+          <li><a href="https://rfaturriza.my.id" target="_blank" rel="noopener noreferrer">RizzDev Studio</a></li>
+          <li><a href="https://rfaturriza.my.id/terms" target="_blank" rel="noopener noreferrer">Terms</a></li>
+          <li><a href="https://rfaturriza.my.id/privacy" target="_blank" rel="noopener noreferrer">Privacy</a></li>
+          <li><a href="https://rfaturriza.my.id/refund" target="_blank" rel="noopener noreferrer">Refunds</a></li>
+          <li><a href="https://rfaturriza.my.id/contact" target="_blank" rel="noopener noreferrer">Contact</a></li>
+        </ul>
+      </div>
+      <div class="footer-meta">
+        <span>Dual-licensed under MIT OR Apache-2.0. Operated by <a href="https://rfaturriza.my.id" target="_blank" rel="noopener noreferrer">RizzDev Studio</a>.</span>
+        <span>Latest release tag: <code>v1.2.0</code> &middot; Support: <a href="mailto:me@rfaturriza.my.id">me@rfaturriza.my.id</a></span>
+      </div>
+    </div>
+  </footer>
+</body>
+</html>

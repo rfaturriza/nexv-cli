@@ -301,7 +301,8 @@ a,
   transition: color var(--transition-fast), background-color var(--transition-fast);
 }
 
-.nav-links a:hover {
+.nav-links a:hover,
+.nav-links a[aria-current="page"] {
   color: var(--color-foreground);
   background: var(--color-card);
 }
@@ -1342,4 +1343,165 @@ a,
   .bento-card--full {
     grid-column: 1 / -1;
   }
+}
+
+/* ==========================================================================
+   Dedicated Pricing Page (/pricing/)
+   ========================================================================== */
+.pricing-hero {
+  padding-top: var(--space-2xl);
+  padding-bottom: var(--space-xl);
+  border-bottom: 1px solid var(--color-border-subtle);
+}
+
+.pricing-hero-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--space-lg);
+}
+
+.billing-toggle {
+  display: inline-flex;
+  padding: 4px;
+  border-radius: 999px;
+  background: var(--color-card);
+  border: 1px solid var(--color-border);
+  gap: 4px;
+}
+
+.billing-btn {
+  padding: 9px 18px;
+  border-radius: 999px;
+  border: 0;
+  background: transparent;
+  color: var(--color-muted-foreground);
+  font-family: var(--font-heading);
+  font-size: 0.85rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color var(--transition-fast), color var(--transition-fast);
+}
+
+.billing-btn:hover {
+  color: var(--color-foreground);
+}
+
+.billing-btn[aria-pressed="true"] {
+  background: var(--color-accent);
+  color: var(--color-on-accent);
+}
+
+.tier-grid > *,
+.faq-grid > * {
+  min-width: 0;
+}
+
+.tier-grid--4 {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+@media (min-width: 680px) {
+  .tier-grid--4 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 1120px) {
+  .tier-grid--4 {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+.tier-badge {
+  display: inline-flex;
+  align-self: flex-start;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  font-weight: 600;
+  background: rgba(51, 65, 85, 0.55);
+  border: 1px solid var(--color-border-subtle);
+  color: var(--color-muted-foreground);
+}
+
+.tier-badge--accent {
+  background: rgba(34, 197, 94, 0.16);
+  border-color: rgba(34, 197, 94, 0.45);
+  color: var(--color-accent);
+}
+
+.tier-price-row {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.tier-price-num {
+  font-family: var(--font-heading);
+  font-size: 2rem;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  color: var(--color-foreground);
+}
+
+.tier-price-unit {
+  font-size: 0.875rem;
+  color: var(--color-muted-foreground);
+}
+
+.tier-note {
+  font-family: var(--font-mono);
+  font-size: 0.76rem;
+  color: var(--color-muted-foreground);
+  margin: 0;
+}
+
+.compliance-note {
+  margin-top: var(--space-lg);
+  padding: var(--space-md) var(--space-lg);
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--color-border-subtle);
+  background: var(--color-card);
+  font-size: 0.92rem;
+  color: var(--color-muted-foreground);
+}
+
+.compliance-note a {
+  color: var(--color-accent);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.faq-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-md);
+}
+
+@media (min-width: 768px) {
+  .faq-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.faq-card {
+  padding: var(--space-lg);
+  background: var(--color-card);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+}
+
+.faq-card h3 {
+  font-size: 1rem;
+  margin-bottom: var(--space-sm);
+  color: var(--color-foreground);
+}
+
+.faq-card p {
+  font-size: 0.92rem;
+  color: var(--color-muted-foreground);
+  margin: 0;
 }
