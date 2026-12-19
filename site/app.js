@@ -279,6 +279,22 @@
     });
   }
 
+  function initCheckoutBanner() {
+    var banner = document.getElementById("checkout-success-banner");
+    var idEl = document.getElementById("checkout-id-value");
+    if (!banner || !idEl) return;
+
+    var params = new URLSearchParams(window.location.search);
+    var rawId = params.get("checkout_id");
+    if (!rawId) return;
+
+    var checkoutId = rawId.trim();
+    if (!checkoutId || checkoutId.length > 128) return;
+
+    idEl.textContent = checkoutId;
+    banner.hidden = false;
+  }
+
   document.addEventListener("DOMContentLoaded", function () {
     initReveal();
     initTabs();
@@ -286,5 +302,6 @@
     initMobileNav();
     initTerminalReplay();
     initBillingToggle();
+    initCheckoutBanner();
   });
 })();

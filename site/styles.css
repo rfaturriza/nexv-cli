@@ -1478,6 +1478,18 @@ a,
   text-underline-offset: 3px;
 }
 
+.checkout-banner {
+  margin-top: 0;
+  margin-bottom: var(--space-lg);
+  border-color: rgba(34, 197, 94, 0.5);
+  background: rgba(34, 197, 94, 0.08);
+  color: var(--color-foreground);
+}
+
+.checkout-banner[hidden] {
+  display: none;
+}
+
 .faq-grid {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
