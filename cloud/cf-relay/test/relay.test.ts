@@ -1354,5 +1354,37 @@ describe("Cloudflare Worker + Durable Object Relay Protocol", () => {
 		const freeQuota = await resolveScopeQuotas(testEnv, projectId);
 		expect(freeQuota.tier).toBe("free");
 		expect(freeQuota.quotas.maxCommitsPerScope).toBe(250);
+
+		// 5. Self-serve Checkout Custom Field (custom_field_data.nexv_project_id) upgrades scope
+		const cfProjectId = "c".repeat(64);
+		const cfId = "msg_polar_custom_field_4";
+		const cfBody = JSON.stringify({
+			type: "subscription.active",
+			data: {
+				id: "polar_sub_cf_99",
+				customer_id: "polar_cus_cf_99",
+				status: "active",
+				custom_field_data: { nexv_project_id: `  ${cfProjectId.toUpperCase()}  ` },
+				product: { metadata: { nexv_tier: "pro" } },
+			},
+		});
+		const cfSig = await signPolarHeader(cfId, nowSec, cfBody);
+		const cfRes = await handlePolarWebhook(
+			new Request("https://relay.rfaturriza.my.id/v1/webhooks/polar", {
+				method: "POST",
+				headers: {
+					"webhook-id": cfId,
+					"webhook-timestamp": String(nowSec),
+					"webhook-signature": cfSig,
+				},
+			}),
+			testEnv,
+			utf8Bytes(cfBody),
+			nowSec,
+		);
+		expect(cfRes.status).toBe(200);
+		const cfQuota = await resolveScopeQuotas(testEnv, cfProjectId);
+		expect(cfQuota.tier).toBe("pro");
+		expect(cfQuota.quotas.maxCommitsPerScope).toBe(5000);
 	});
 });

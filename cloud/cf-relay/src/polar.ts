@@ -137,10 +137,18 @@ function parseIsoEpochSec(v: unknown): number | null {
 }
 
 function extractProjectId(data: Record<string, unknown>): string | null {
-	const meta = data.metadata;
-	if (!isPlainObject(meta)) return null;
-	const raw = meta.nexv_project_id;
-	return typeof raw === "string" && PROJECT_ID_RE.test(raw) ? raw : null;
+	const sources: unknown[] = [data.metadata, data.custom_field_data];
+	for (const source of sources) {
+		if (!isPlainObject(source)) continue;
+		const raw = source.nexv_project_id;
+		if (typeof raw === "string") {
+			const normalized = raw.trim().toLowerCase();
+			if (PROJECT_ID_RE.test(normalized)) {
+				return normalized;
+			}
+		}
+	}
+	return null;
 }
 
 function extractTier(data: Record<string, unknown>): RelayTier | null {

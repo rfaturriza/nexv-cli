@@ -52,8 +52,8 @@ Implemented in [`cloud/cf-relay/src/polar.ts`](../cloud/cf-relay/src/polar.ts) u
 
 1. **Graceful Unconfigured State**: When `POLAR_WEBHOOK_SECRET` is not set as a Cloudflare Worker secret, `POST /v1/webhooks/polar` returns `503 {"error":"polar billing webhooks not configured"}` and `GET /healthz` reports `"polar_webhooks_configured": false`.
 2. **Signature-First Verification**: Validates `webhook-id`, `webhook-timestamp` (`300s` replay window), and `webhook-signature` (`v1,<base64>`) over `${webhook-id}.${webhook-timestamp}.${rawBody}` in constant time **before** `JSON.parse`. Supports both `whsec_<base64>` and plain secret strings.
-3. **Metadata Contract**: Set these metadata fields on Polar Checkout / Subscription / Product objects:
-   - `metadata.nexv_project_id` (on checkout/subscription): 64-character lowercase hex `project_id` from `nexv.toml`
+3. **Metadata & Custom Field Contract**: Set these fields on Polar Checkout / Subscription / Product objects:
+   - `metadata.nexv_project_id` or Checkout Custom Field `custom_field_data.nexv_project_id`: 64-character hex `project_id` from `nexv.toml` (trimmed and lowercased automatically)
    - `metadata.nexv_tier` (on subscription or `product.metadata`): `"pro"` or `"team"`
 4. **Handled Lifecycle Events**:
    - `subscription.created`, `subscription.active`, `subscription.updated`, `subscription.uncanceled`
