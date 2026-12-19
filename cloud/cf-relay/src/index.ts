@@ -1,6 +1,7 @@
 import { computeProjectId } from "./crypto.ts";
 import { TIER_QUOTAS, readFreeQuotas, resolveScopeQuotas } from "./entitlements.ts";
 import { defaultJwksProvider, verifyJwt } from "./oidc.ts";
+import { handlePolarWebhook } from "./polar.ts";
 import { MAX_PACKET, validateOuterPacket } from "./protocol.ts";
 import { RelayScope } from "./relay-scope.ts";
 import { handleStripeWebhook } from "./stripe.ts";
@@ -93,7 +94,11 @@ export default {
 						version: "1.2.0",
 						tier: env.RELAY_TIER ?? "free",
 						protocol: "v2-pq-hybrid",
-						billing_webhooks_configured: Boolean(env.STRIPE_WEBHOOK_SECRET),
+						billing_webhooks_configured: Boolean(
+							env.POLAR_WEBHOOK_SECRET || env.STRIPE_WEBHOOK_SECRET,
+						),
+						polar_webhooks_configured: Boolean(env.POLAR_WEBHOOK_SECRET),
+						stripe_webhooks_configured: Boolean(env.STRIPE_WEBHOOK_SECRET),
 						quotas: {
 							max_packet_bytes: quotaInt(env.MAX_PACKET_BYTES, MAX_PACKET),
 							max_commits_per_scope: freeQuotas.maxCommitsPerScope,
@@ -130,6 +135,12 @@ export default {
 				const rawBytes = await readBoundedBody(request, 262_144);
 				const nowSec = Math.floor(Date.now() / 1000);
 				return handleStripeWebhook(request, env, rawBytes, nowSec);
+			}
+
+			if (request.method === "POST" && url.pathname === "/v1/webhooks/polar") {
+				const rawBytes = await readBoundedBody(request, 262_144);
+				const nowSec = Math.floor(Date.now() / 1000);
+				return handlePolarWebhook(request, env, rawBytes, nowSec);
 			}
 
 			if (request.method !== "POST" || url.pathname !== "/v1/sync") {

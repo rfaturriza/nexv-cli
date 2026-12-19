@@ -44,7 +44,33 @@ Defined in [`cloud/cf-relay/migrations/0001_entitlements.sql`](../cloud/cf-relay
 
 ---
 
-## 4. Stripe Webhook Contract (`POST /v1/webhooks/stripe`)
+## 4. Billing Webhook Contracts (`POST /v1/webhooks/polar` & `/v1/webhooks/stripe`)
+
+### Primary: Polar.sh (`POST /v1/webhooks/polar` — Merchant of Record)
+
+Implemented in [`cloud/cf-relay/src/polar.ts`](../cloud/cf-relay/src/polar.ts) using pure WebCrypto **Standard Webhooks** (`HMAC-SHA256`, zero Node-only SDK bloat inside `workerd`):
+
+1. **Graceful Unconfigured State**: When `POLAR_WEBHOOK_SECRET` is not set as a Cloudflare Worker secret, `POST /v1/webhooks/polar` returns `503 {"error":"polar billing webhooks not configured"}` and `GET /healthz` reports `"polar_webhooks_configured": false`.
+2. **Signature-First Verification**: Validates `webhook-id`, `webhook-timestamp` (`300s` replay window), and `webhook-signature` (`v1,<base64>`) over `${webhook-id}.${webhook-timestamp}.${rawBody}` in constant time **before** `JSON.parse`. Supports both `whsec_<base64>` and plain secret strings.
+3. **Metadata Contract**: Set these metadata fields on Polar Checkout / Subscription / Product objects:
+   - `metadata.nexv_project_id` (on checkout/subscription): 64-character lowercase hex `project_id` from `nexv.toml`
+   - `metadata.nexv_tier` (on subscription or `product.metadata`): `"pro"` or `"team"`
+4. **Handled Lifecycle Events**:
+   - `subscription.created`, `subscription.active`, `subscription.updated`, `subscription.uncanceled`
+   - `subscription.canceled` / `subscription.revoked` (revocation downgrades immediately to `free` quotas)
+
+#### Enabling Live Polar Webhooks
+
+```sh
+cd cloud/cf-relay
+npx cf workers secret put POLAR_WEBHOOK_SECRET
+# Verify readiness:
+curl -fsS https://relay.rfaturriza.my.id/healthz | grep polar_webhooks_configured
+```
+
+Point a Polar webhook endpoint at `https://relay.rfaturriza.my.id/v1/webhooks/polar` subscribed to `subscription.created`, `subscription.active`, `subscription.updated`, `subscription.uncanceled`, `subscription.canceled`, and `subscription.revoked`.
+
+### Secondary: Stripe (`POST /v1/webhooks/stripe`)
 
 Implemented in [`cloud/cf-relay/src/stripe.ts`](../cloud/cf-relay/src/stripe.ts) using pure WebCrypto `HMAC-SHA256` (zero Node-only SDK bundle bloat inside `workerd`):
 
@@ -76,6 +102,7 @@ Point a Stripe webhook endpoint at `https://relay.rfaturriza.my.id/v1/webhooks/s
 Zone `rfaturriza.my.id` enforces a Cloudflare Custom Firewall rule (`http_request_firewall_custom`) blocking non-API requests (`403`) at the network edge for `relay.rfaturriza.my.id` outside:
 - `GET /healthz`
 - `POST /v1/sync`
+- `POST /v1/webhooks/polar`
 - `POST /v1/webhooks/stripe`
 
 This prevents automated vulnerability scanners and malformed HTTP methods from consuming Workers Free Tier request allowances.

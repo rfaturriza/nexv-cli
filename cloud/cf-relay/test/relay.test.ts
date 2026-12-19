@@ -29,6 +29,7 @@ import {
 } from "../src/crypto.ts";
 import { resolveScopeQuotas } from "../src/entitlements.ts";
 import { HttpJwksProvider, verifyJwt, type JwkRecord, type JwksProvider } from "../src/oidc.ts";
+import { handlePolarWebhook } from "../src/polar.ts";
 import { handleStripeWebhook } from "../src/stripe.ts";
 import {
 	type Commit,
@@ -1191,5 +1192,167 @@ describe("Cloudflare Worker + Durable Object Relay Protocol", () => {
 			"203.0.114.9",
 		);
 		expect(blocked252.status).toBe(409);
+	});
+
+	it("verifies Polar Standard Webhooks, upgrades D1 entitlements (Pro/Team), and handles revocation", async () => {
+		const unconfigured = await exports.default.fetch(
+			"https://relay.rfaturriza.my.id/v1/webhooks/polar",
+			{
+				method: "POST",
+				headers: { "cf-connecting-ip": "203.0.113.235" },
+				body: "{}",
+			},
+		);
+		expect(unconfigured.status).toBe(503);
+
+		const rawSecret = new Uint8Array(24);
+		for (let i = 0; i < rawSecret.length; i++) rawSecret[i] = (i + 7) & 0xff;
+		const secret = `whsec_${encodeStandardBase64(rawSecret)}`;
+		const testEnv: Env = { ...env, POLAR_WEBHOOK_SECRET: secret };
+		const nowSec = Math.floor(Date.now() / 1000);
+		const projectId = "a".repeat(64);
+
+		async function signPolarHeader(id: string, ts: number, body: string): Promise<string> {
+			const key = await crypto.subtle.importKey(
+				"raw",
+				rawSecret,
+				{ name: "HMAC", hash: "SHA-256" },
+				false,
+				["sign"],
+			);
+			const mac = new Uint8Array(
+				await crypto.subtle.sign("HMAC", key, utf8Bytes(`${id}.${ts}.${body}`)),
+			);
+			return `v1,${encodeStandardBase64(mac)}`;
+		}
+
+		// 1. Tampered signature -> 400
+		const badBody = JSON.stringify({ type: "subscription.active", data: {} });
+		const badRes = await handlePolarWebhook(
+			new Request("https://relay.rfaturriza.my.id/v1/webhooks/polar", {
+				method: "POST",
+				headers: {
+					"webhook-id": "msg_polar_bad_1",
+					"webhook-timestamp": String(nowSec),
+					"webhook-signature": `v1,${encodeStandardBase64(new Uint8Array(32))}`,
+				},
+			}),
+			testEnv,
+			utf8Bytes(badBody),
+			nowSec,
+		);
+		expect(badRes.status).toBe(400);
+
+		// 2. Valid subscription.active upgrades scope to Pro (5000 commits)
+		const activeId = "msg_polar_active_1";
+		const activeBody = JSON.stringify({
+			type: "subscription.active",
+			data: {
+				id: "polar_sub_123",
+				customer_id: "polar_cus_456",
+				status: "active",
+				current_period_end: "2027-01-19T00:00:00Z",
+				metadata: {
+					nexv_project_id: projectId,
+					nexv_tier: "pro",
+				},
+			},
+		});
+		const activeSig = await signPolarHeader(activeId, nowSec, activeBody);
+		const activeRes = await handlePolarWebhook(
+			new Request("https://relay.rfaturriza.my.id/v1/webhooks/polar", {
+				method: "POST",
+				headers: {
+					"webhook-id": activeId,
+					"webhook-timestamp": String(nowSec),
+					"webhook-signature": activeSig,
+				},
+			}),
+			testEnv,
+			utf8Bytes(activeBody),
+			nowSec,
+		);
+		expect(activeRes.status).toBe(200);
+		expect(await activeRes.json()).toEqual({ received: true, handled: true });
+
+		// Duplicate webhook-id is idempotent
+		const dupRes = await handlePolarWebhook(
+			new Request("https://relay.rfaturriza.my.id/v1/webhooks/polar", {
+				method: "POST",
+				headers: {
+					"webhook-id": activeId,
+					"webhook-timestamp": String(nowSec),
+					"webhook-signature": activeSig,
+				},
+			}),
+			testEnv,
+			utf8Bytes(activeBody),
+			nowSec,
+		);
+		expect(dupRes.status).toBe(200);
+		expect(await dupRes.json()).toEqual({ received: true, duplicate: true });
+
+		const proQuota = await resolveScopeQuotas(testEnv, projectId);
+		expect(proQuota.tier).toBe("pro");
+		expect(proQuota.quotas.maxCommitsPerScope).toBe(5000);
+
+		// 3. subscription.updated reads nexv_tier from product.metadata ("team" -> 25000 commits)
+		const teamId = "msg_polar_team_2";
+		const teamBody = JSON.stringify({
+			type: "subscription.updated",
+			data: {
+				id: "polar_sub_123",
+				customer_id: "polar_cus_456",
+				status: "active",
+				metadata: { nexv_project_id: projectId },
+				product: { metadata: { nexv_tier: "team" } },
+			},
+		});
+		const teamSig = await signPolarHeader(teamId, nowSec, teamBody);
+		const teamRes = await handlePolarWebhook(
+			new Request("https://relay.rfaturriza.my.id/v1/webhooks/polar", {
+				method: "POST",
+				headers: {
+					"webhook-id": teamId,
+					"webhook-timestamp": String(nowSec),
+					"webhook-signature": teamSig,
+				},
+			}),
+			testEnv,
+			utf8Bytes(teamBody),
+			nowSec,
+		);
+		expect(teamRes.status).toBe(200);
+		const teamQuota = await resolveScopeQuotas(testEnv, projectId);
+		expect(teamQuota.tier).toBe("team");
+		expect(teamQuota.quotas.maxCommitsPerScope).toBe(25000);
+
+		// 4. subscription.revoked downgrades cleanly back to Free (250 commits) even without metadata
+		const revokeId = "msg_polar_revoke_3";
+		const revokeBody = JSON.stringify({
+			type: "subscription.revoked",
+			data: {
+				id: "polar_sub_123",
+				status: "revoked",
+			},
+		});
+		const revokeSig = await signPolarHeader(revokeId, nowSec, revokeBody);
+		const revokeRes = await handlePolarWebhook(
+			new Request("https://relay.rfaturriza.my.id/v1/webhooks/polar", {
+				method: "POST",
+				headers: {
+					"webhook-id": revokeId,
+					"webhook-timestamp": String(nowSec),
+					"webhook-signature": revokeSig,
+				},
+			}),
+			testEnv,
+			utf8Bytes(revokeBody),
+			nowSec,
+		);
+		expect(revokeRes.status).toBe(200);
+		const freeQuota = await resolveScopeQuotas(testEnv, projectId);
+		expect(freeQuota.tier).toBe("free");
+		expect(freeQuota.quotas.maxCommitsPerScope).toBe(250);
 	});
 });
