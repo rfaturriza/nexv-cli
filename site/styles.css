@@ -1120,13 +1120,16 @@ a,
 }
 
 .tier-list li {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
+  position: relative;
+  display: block;
+  padding-left: 18px;
 }
 
 .tier-list li::before {
   content: ">";
+  position: absolute;
+  left: 0;
+  top: 0;
   font-family: var(--font-mono);
   color: var(--color-accent);
   font-weight: 700;
