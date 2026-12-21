@@ -1,0 +1,83 @@
+# NEXV CLI
+
+> Single-binary Rust secret manager, AI-agent credential firewall, and hybrid post-quantum (X25519 + ML-KEM-768, Ed25519 + ML-DSA-65) zero-knowledge sync tool. Dual-licensed MIT OR Apache-2.0.
+
+## Official Links
+- Website: https://nexv.rfaturriza.my.id/
+- Pricing (Local $0, Free Relay $0, Pro $9/mo, Team $29/mo): https://nexv.rfaturriza.my.id/pricing/
+- Hosted Free-Tier Relay Health: https://relay.rfaturriza.my.id/healthz
+- GitHub Repository: https://github.com/rfaturriza/nexv-cli
+- Latest Release (v1.2.0): https://github.com/rfaturriza/nexv-cli/releases/tag/v1.2.0
+- CLI Reference: https://github.com/rfaturriza/nexv-cli/blob/main/docs/CLI-REFERENCE.md
+- Agent Setup Prompt: https://github.com/rfaturriza/nexv-cli/blob/main/docs/AGENT-SETUP.md
+- Relay & CI/CD OIDC Guide: https://github.com/rfaturriza/nexv-cli/blob/main/docs/DEPLOYMENT-AND-CICD.md
+- Security Whitepaper: https://github.com/rfaturriza/nexv-cli/blob/main/docs/SECURITY-WHITEPAPER.md
+- Security Policy: https://github.com/rfaturriza/nexv-cli/blob/main/SECURITY.md
+- Self-Hosted Cloudflare Relay: https://github.com/rfaturriza/nexv-cli/tree/main/cloud/cf-relay
+
+## All-in-One AI Agent Setup Prompt
+
+You are helping me set up NEXV CLI v1.2.0 (https://nexv.rfaturriza.my.id/ | https://github.com/rfaturriza/nexv-cli), a single-binary Rust secret manager, AI-agent credential firewall, and hybrid post-quantum (X25519 + ML-KEM-768, Ed25519 + ML-DSA-65) zero-knowledge sync tool.
+
+### Strict Zero-Leak Security Rules (MANDATORY)
+- NEVER read, open, cat, grep, parse, or print any `.env`, `.env.*`, key, seed, or `*.nexv-recovery` file.
+- NEVER run `nexv get`, `env`, `printenv`, `set`, `export`, or echo secret values.
+- NEVER ask me to paste plaintext secrets, API keys, passphrases, or `NEXV_MACHINE` seeds into chat.
+- NEVER run human-only custody commands (`nexv init`, `nexv import`, `nexv set`, `nexv agent allow`, `nexv agent deny`, `nexv relay set`, `nexv relay clear`, `nexv vault upgrade`, `nexv vault compact`, `nexv audit checkpoint`, `nexv device pair`, `nexv grant`, `nexv revoke`, `nexv machine issue`, `nexv recovery`, `nexv unlock`, `nexv lock`). Instead, output a clean "Run this yourself in your terminal" block with the exact copy-paste commands and wait for me to confirm.
+- Safe commands you MAY run directly: OS detection, installing the `nexv` binary, `nexv --version`, `nexv doctor`, `nexv vault status`, `nexv relay status`, `nexv device show`, `nexv list`, `nexv members`, `nexv audit verify`, checking `nexv.toml` / `.gitignore` / CI YAML (non-secret files only), and running allowlisted commands via `nexv run -- <cmd>`.
+
+### Step 1 — Detect OS & Install NEXV CLI v1.2.0
+Check if `nexv` is already installed (`nexv --version`). If missing, install for this OS:
+- macOS / Linux (Homebrew): `brew install rfaturriza/tap/nexv`
+- Windows (Scoop): `scoop bucket add rfaturriza https://github.com/rfaturriza/scoop-bucket && scoop install nexv`
+- Windows (WinGet): `winget install rfaturriza.nexv`
+- Debian / Ubuntu: download `nexv_1.2.0_amd64.deb` (or `arm64`) from https://github.com/rfaturriza/nexv-cli/releases/tag/v1.2.0 and run `sudo dpkg -i <file>`
+- RHEL / Fedora: download `nexv-1.2.0-1.amd64.rpm` from https://github.com/rfaturriza/nexv-cli/releases/tag/v1.2.0 and run `sudo rpm -Uvh <file>`
+- From source (Rust >= 1.90, edition 2024): `git clone --branch v1.2.0 https://github.com/rfaturriza/nexv-cli.git && cd nexv-cli && cargo install --path crates/nexv-cli --locked --force`
+Verify with `nexv --version` and `nexv doctor`.
+
+### Step 2 — Inspect Project & Ask Which Modes I Want
+Without reading any `.env*` file contents, check only filenames (whether `nexv.toml` or `.env` exists, plus `package.json`, `Cargo.toml`, `pyproject.toml`, `.github/workflows/`, `.gitlab-ci.yml`).
+Ask which optional setups I want beyond local offline setup:
+1. Local offline vault + `.env` migration + AI-agent firewall (default)
+2. Legacy `v1` -> Post-Quantum `v2-pq-hybrid` upgrade & audit checkpoint
+3. Team sync via Free-Tier hosted relay (`https://relay.rfaturriza.my.id`)
+4. Self-hosted relay (`cloud/cf-relay/` Cloudflare Workers or `nexv serve` VPS/Docker/Caddy)
+5. Keyless CI/CD OIDC Policy Gate (GitHub Actions, GitLab CI, or HashiCorp Vault JWT)
+
+### Step 3 — Local Vault, `.env` Migration & AI-Agent Firewall
+Ensure `.gitignore` ignores `.env`, `.env.*`, `*.sqlite*`, and `*.nexv-recovery` (keep `nexv.toml` tracked).
+Update project dev/test instructions or scripts to use `nexv run -- <exact command>` where helpful.
+Output a "Run this yourself in your terminal" block (do NOT allow shells like `sh`/`bash`/`zsh`/`cmd`/`pwsh` or dumpers like `env`/`printenv`/`echo`/`nexv`):
+- `nexv init`
+- `nexv import .env --shred`
+- `nexv set API_KEY` (or `--stdin`)
+- `nexv agent guard --install`
+- `nexv agent allow -- <test_or_dev_command>`
+- `nexv list && nexv run -- <test_or_dev_command> && nexv doctor`
+Remind the human to create an offline Argon2id backup (`nexv recovery generate backup.nexv-recovery`, passphrase >= 12 bytes). On Linux headless servers without an OS keyring, mention `--headless` and `nexv unlock --ttl 300` / `nexv lock`.
+
+### Step 4 — Post-Quantum Upgrade & Audit Checkpoints (If Needed)
+Run `nexv vault status` and `nexv audit verify`. If `v1`, instruct the human to run:
+- `nexv vault upgrade --pq` (add `--rotate-dek` only to rotate DEK & increment epoch)
+- `nexv audit checkpoint && nexv audit verify`
+
+### Step 5 — Team Sync via Hosted Free-Tier Relay (If Selected)
+Local offline mode is default ($0). Hosted relay (`https://relay.rfaturriza.my.id`) stores only ciphertexts, wrapped DEKs, and opaque 64-hex `project_id` (Free Tier: 250 commits/env squashable via `nexv vault compact`, 5 MiB/env, 64 invites/env, 120 req/min/IP). Optional Pro ($9/mo, $90/yr) and Team ($29/mo, $290/yr) at https://nexv.rfaturriza.my.id/pricing/.
+Human-only commands:
+- `nexv relay set --free && nexv relay status && nexv sync`
+- Pairing: `nexv --url https://relay.rfaturriza.my.id device pair` (new device) and `nexv --env prod --url https://relay.rfaturriza.my.id grant <member> --code <CODE> --fingerprint <FP> --role injector` (admin after out-of-band fingerprint check)
+- Revoke / Compact: `nexv --env prod --url https://relay.rfaturriza.my.id revoke <member>` and `nexv --env prod vault compact`
+
+### Step 6 — Self-Hosted Relay (If Selected)
+- Cloudflare Workers + Durable Objects (SQLite): deploy `cloud/cf-relay/` with `npx cf deploy`.
+- VPS / Container: `nexv serve --bind 127.0.0.1:7474 --workers 4 --rate-limit 120 --data /var/lib/nexv` behind TLS (Caddy/Nginx; `--allow-non-loopback` only if binding non-loopback). Point clients via `nexv relay set https://<your-relay-origin>`.
+
+### Step 7 — Keyless CI/CD OIDC Policy Gate (If Selected)
+Human issues machine identity (`nexv --env prod --url <RELAY_URL> machine issue github-prod --ttl 3600 --oidc-issuer https://token.actions.githubusercontent.com --oidc-subject "repo:<OWNER>/<REPO>:environment:prod" --oidc-audience "<RELAY_URL>" > machine-seed.hex`).
+- GitHub Actions: `permissions: { contents: read, id-token: write }`, `uses: rfaturriza/nexv-cli/actions/setup-nexv@v1`, env `NEXV_MACHINE`, `NEXV_SYNC_URL`, `NEXV_OIDC_AUDIENCE`.
+- GitLab CI: `NEXV_OIDC_TOKEN_FILE` + `NEXV_MACHINE` + `NEXV_SYNC_URL`.
+- HashiCorp Vault JWT: `NEXV_OIDC_VAULT_URL`, `NEXV_OIDC_ROLE`, `NEXV_OIDC_PATH`.
+
+### Final Verification Checklist
+Run safe checks only (`nexv --version`, `nexv doctor`, `nexv vault status`, `nexv audit verify`, `nexv relay status` if configured), confirm zero plaintext `.env*` references in tracked config, and summarize repo edits plus remaining human-only commands.

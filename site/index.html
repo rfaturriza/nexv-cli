@@ -114,6 +114,11 @@
               <span data-copy-label>Copy</span>
             </button>
           </div>
+          <p class="hero-agent-hint">
+            <span>Using Claude Code, Cursor, Codex, or Antigravity?</span>
+            <a href="#agent-setup">Copy AI Agent Setup Prompt &rarr;</a>
+            <a href="./llms.txt">llms.txt</a>
+          </p>
         </div>
 
         <div class="terminal-shell" aria-label="Interactive NEXV CLI workflow demonstration">
@@ -695,6 +700,124 @@ sha256sum -c SHA256SUMS.txt --ignore-missing</code></pre>
       </div>
     </section>
 
+    <section id="agent-setup" class="section">
+      <div class="container">
+        <div class="section-header">
+          <span class="section-kicker">AI Agent Onboarding</span>
+          <h2 class="section-title">Copy one prompt. Let your AI agent wire NEXV safely.</h2>
+          <p class="section-subtitle">
+            Works with Claude Code, Codex, Cursor, Windsurf, and Antigravity — covering install, <code>.env</code> migration, AI-agent firewall hooks, PQ upgrade, hosted/self-hosted relay, and OIDC CI/CD with strict zero-leak handoff rules so agents never touch secret values.
+          </p>
+        </div>
+
+        <div class="agent-setup-card reveal-item">
+          <div class="agent-prompt-head">
+            <div class="agent-prompt-meta">
+              <span class="agent-prompt-badge">All-in-One · Zero-Leak</span>
+              <span>docs/AGENT-SETUP.md &middot; llms.txt</span>
+            </div>
+            <div class="agent-prompt-actions">
+              <button class="btn btn-primary btn-sm" type="button" data-copy-target="code-agent-prompt" aria-label="Copy full NEXV AI Agent setup prompt">
+                <span data-copy-label>Copy Agent Prompt</span>
+              </button>
+              <button class="copy-btn" type="button" data-copy-text="https://nexv.rfaturriza.my.id/llms.txt" aria-label="Copy llms.txt URL">
+                <span data-copy-label>Copy llms.txt URL</span>
+              </button>
+              <a class="btn btn-secondary btn-sm" href="./llms.txt" target="_blank" rel="noopener noreferrer">Open llms.txt &rarr;</a>
+            </div>
+          </div>
+
+          <pre id="code-agent-prompt" class="agent-prompt-pre"><code>You are helping me set up NEXV CLI v1.2.0 (https://nexv.rfaturriza.my.id/ | https://github.com/rfaturriza/nexv-cli), a single-binary Rust secret manager, AI-agent credential firewall, and hybrid post-quantum (X25519 + ML-KEM-768, Ed25519 + ML-DSA-65) zero-knowledge sync tool.
+
+## Strict Zero-Leak Security Rules (MANDATORY)
+- NEVER read, open, cat, grep, parse, or print any `.env`, `.env.*`, key, seed, or `*.nexv-recovery` file.
+- NEVER run `nexv get`, `env`, `printenv`, `set`, `export`, or echo secret values.
+- NEVER ask me to paste plaintext secrets, API keys, passphrases, or `NEXV_MACHINE` seeds into chat.
+- NEVER run human-only custody commands (`nexv init`, `nexv import`, `nexv set`, `nexv agent allow`, `nexv agent deny`, `nexv relay set`, `nexv relay clear`, `nexv vault upgrade`, `nexv vault compact`, `nexv audit checkpoint`, `nexv device pair`, `nexv grant`, `nexv revoke`, `nexv machine issue`, `nexv recovery`, `nexv unlock`, `nexv lock`). Instead, output a clean "Run this yourself in your terminal" block with the exact copy-paste commands and wait for me to confirm.
+- Safe commands you MAY run directly: OS detection, installing the `nexv` binary, `nexv --version`, `nexv doctor`, `nexv vault status`, `nexv relay status`, `nexv device show`, `nexv list`, `nexv members`, `nexv audit verify`, checking `nexv.toml` / `.gitignore` / CI YAML (non-secret files only), and running allowlisted commands via `nexv run -- &lt;cmd&gt;`.
+
+## Step 1 — Detect OS &amp; Install NEXV CLI v1.2.0
+Check if `nexv` is already installed (`nexv --version`). If missing, install for this OS:
+- macOS / Linux (Homebrew): `brew install rfaturriza/tap/nexv`
+- Windows (Scoop): `scoop bucket add rfaturriza https://github.com/rfaturriza/scoop-bucket &amp;&amp; scoop install nexv`
+- Windows (WinGet): `winget install rfaturriza.nexv`
+- Debian / Ubuntu: download `nexv_1.2.0_amd64.deb` (or `arm64`) from `https://github.com/rfaturriza/nexv-cli/releases/tag/v1.2.0` and run `sudo dpkg -i &lt;file&gt;`
+- RHEL / Fedora: download `nexv-1.2.0-1.amd64.rpm` from `https://github.com/rfaturriza/nexv-cli/releases/tag/v1.2.0` and run `sudo rpm -Uvh &lt;file&gt;`
+- From source (Rust &gt;= 1.90, edition 2024): `git clone --branch v1.2.0 https://github.com/rfaturriza/nexv-cli.git &amp;&amp; cd nexv-cli &amp;&amp; cargo install --path crates/nexv-cli --locked --force`
+Verify with `nexv --version` and `nexv doctor`.
+
+## Step 2 — Inspect Project &amp; Ask Which Modes I Want
+Without reading any `.env*` file contents, check only filenames (e.g., whether `nexv.toml` or `.env` exists, plus `package.json`, `Cargo.toml`, `pyproject.toml`, `.github/workflows/`, `.gitlab-ci.yml`).
+Then ask me briefly which optional setups I want beyond local offline setup:
+1. Local offline vault + `.env` migration + AI-agent firewall (default)
+2. Legacy `v1` -&gt; Post-Quantum `v2-pq-hybrid` upgrade &amp; audit checkpoint
+3. Team sync via Free-Tier hosted relay (`https://relay.rfaturriza.my.id`)
+4. Self-hosted relay (`cloud/cf-relay/` Cloudflare Workers or `nexv serve` VPS/Docker/Caddy)
+5. Keyless CI/CD OIDC Policy Gate (GitHub Actions, GitLab CI, or HashiCorp Vault JWT)
+
+## Step 3 — Local Vault, `.env` Migration &amp; AI-Agent Firewall
+Check that `.gitignore` ignores `.env`, `.env.*`, `*.sqlite*`, and `*.nexv-recovery` (keep `nexv.toml` tracked).
+Update project dev/test instructions or scripts to use `nexv run -- &lt;exact command&gt;` where helpful.
+Output this "Run this yourself in your terminal" block (tailor `agent allow` to this repo's real test/dev binary; do NOT allow shells like `sh`/`bash`/`zsh`/`cmd`/`pwsh` or dumpers like `env`/`printenv`/`echo`/`nexv`):
+
+# 1. Initialize OS keyring identity and nexv.toml (default --env dev)
+nexv init
+# 2. Import existing .env (or skip if starting fresh) and shred plaintext source
+nexv import .env --shred
+# 3. Add or update secrets securely via TTY prompt (or pipe with --stdin)
+nexv set API_KEY
+# 4. Install fail-closed AI-agent guard hooks (.claude, .codex, .cursor, .agents)
+nexv agent guard --install
+# 5. Allowlist exact non-shell argv digests for AI agents
+nexv agent allow -- &lt;test_or_dev_command&gt;
+# 6. Verify (no secrets printed)
+nexv list
+nexv run -- &lt;test_or_dev_command&gt;
+nexv doctor
+
+Remind me to generate an offline Argon2id backup (`nexv recovery generate backup.nexv-recovery`, passphrase &gt;= 12 bytes). On Linux headless servers without an OS keyring, mention `--headless` and `nexv unlock --ttl 300` / `nexv lock`.
+
+## Step 4 — Post-Quantum Upgrade &amp; Audit Checkpoints (If Needed)
+Run `nexv vault status` and `nexv audit verify`. If `v1`, print this "Run this yourself" block:
+nexv vault upgrade --pq        # add --rotate-dek only to rotate DEK &amp; bump epoch
+nexv audit checkpoint
+nexv audit verify
+
+## Step 5 — Team Sync via Hosted Free-Tier Relay (If Selected)
+Local offline mode is default ($0). Hosted relay (`https://relay.rfaturriza.my.id`) stores only ciphertexts, wrapped DEKs, and opaque 64-hex `project_id` (Free Tier: 250 commits/env squashable via `nexv vault compact`, 5 MiB/env, 64 invites/env, 120 req/min/IP). Optional Pro ($9/mo, $90/yr) and Team ($29/mo, $290/yr) plans are at `https://nexv.rfaturriza.my.id/pricing/`.
+Human-only commands:
+nexv relay set --free
+nexv relay status
+nexv sync
+# Pair second device / teammate:
+nexv --url https://relay.rfaturriza.my.id device pair
+nexv --env prod --url https://relay.rfaturriza.my.id grant &lt;member&gt; --code &lt;CODE&gt; --fingerprint &lt;FP&gt; --role injector
+# Revoke or compact history:
+nexv --env prod --url https://relay.rfaturriza.my.id revoke &lt;member&gt;
+nexv --env prod vault compact
+
+## Step 6 — Self-Hosted Relay (If Selected)
+- Cloudflare Workers + Durable Objects (SQLite): follow `cloud/cf-relay/README.md` (`npx cf deploy`).
+- VPS / Container: `nexv serve --bind 127.0.0.1:7474 --workers 4 --rate-limit 120 --data /var/lib/nexv` behind TLS (Caddy/Nginx; `--allow-non-loopback` only if non-loopback). Point clients via `nexv relay set https://&lt;your-relay-origin&gt;`.
+
+## Step 7 — Keyless CI/CD OIDC Policy Gate (If Selected)
+Human issues machine identity (pipe stdout to CI secrets; never print seed into chat):
+nexv --env prod --url &lt;RELAY_URL&gt; machine issue github-prod --ttl 3600 --oidc-issuer https://token.actions.githubusercontent.com --oidc-subject "repo:&lt;OWNER&gt;/&lt;REPO&gt;:environment:prod" --oidc-audience "&lt;RELAY_URL&gt;" &gt; machine-seed.hex
+- GitHub Actions: `permissions: { contents: read, id-token: write }`, `uses: rfaturriza/nexv-cli/actions/setup-nexv@v1`, env `NEXV_MACHINE`, `NEXV_SYNC_URL`, `NEXV_OIDC_AUDIENCE`.
+- GitLab CI: `NEXV_OIDC_TOKEN_FILE` + `NEXV_MACHINE` + `NEXV_SYNC_URL`.
+- HashiCorp Vault JWT: `NEXV_OIDC_VAULT_URL`, `NEXV_OIDC_ROLE`, `NEXV_OIDC_PATH`.
+
+## Final Verification Checklist
+Run safe checks only (`nexv --version`, `nexv doctor`, `nexv vault status`, `nexv audit verify`, `nexv relay status` if configured), confirm zero plaintext `.env*` references in tracked config, and summarize repo edits plus remaining human-only commands.</code></pre>
+
+          <div class="agent-prompt-foot">
+            <span>Tip: Paste directly into your coding agent, or ask it to fetch <code>https://nexv.rfaturriza.my.id/llms.txt</code>.</span>
+            <a href="https://github.com/rfaturriza/nexv-cli/blob/main/docs/AGENT-SETUP.md" target="_blank" rel="noopener noreferrer">docs/AGENT-SETUP.md &rarr;</a>
+          </div>
+        </div>
+      </div>
+    </section>
+
     <section id="cloud-tiers" class="section">
       <div class="container">
         <div class="section-header">
@@ -776,6 +899,11 @@ sha256sum -c SHA256SUMS.txt --ignore-missing</code></pre>
             <h3>Relay &amp; CI/CD Guide</h3>
             <p>Hosted Free-Tier Cloudflare Workers relay (<code>relay.rfaturriza.my.id</code>), self-hosting via <code>cloud/cf-relay/</code> or <code>nexv serve</code>, PQ migrations, OIDC Policy Gate, and Vault JWT.</p>
             <span class="doc-cta">docs/DEPLOYMENT-AND-CICD.md &rarr;</span>
+          </a>
+          <a class="doc-card reveal-item" href="https://github.com/rfaturriza/nexv-cli/blob/main/docs/AGENT-SETUP.md" target="_blank" rel="noopener noreferrer">
+            <h3>AI Agent Setup Prompt</h3>
+            <p>All-in-one zero-leak onboarding prompt for Claude Code, Codex, Cursor, Windsurf, and Antigravity (plus <code>llms.txt</code>).</p>
+            <span class="doc-cta">docs/AGENT-SETUP.md &rarr;</span>
           </a>
           <a class="doc-card reveal-item" href="https://github.com/rfaturriza/nexv-cli/blob/main/SECURITY.md" target="_blank" rel="noopener noreferrer">
             <h3>Security Policy</h3>

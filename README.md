@@ -1,7 +1,7 @@
 # NEXV CLI
 
-> 🌐 **Languages**: **English** | [Bahasa Indonesia](docs/i18n/README.id.md) | [简体中文](docs/i18n/README.zh-CN.md) | [Español](docs/i18n/README.es.md) | [日本語](docs/i18n/README.ja.md) | [한국어](docs/i18n/README.ko.md) | [Français](docs/i18n/README.fr.md) | [Deutsch](docs/i18n/README.de.md) | [Português (BR)](docs/i18n/README.pt-BR.md) | [हिन्दी](docs/i18n/README.hi.md) | [العربية](docs/i18n/README.ar.md)
-> 🚀 **Website**: [https://rfaturriza.github.io/nexv-cli/](https://rfaturriza.github.io/nexv-cli/)
+> **Languages**: **English** | [Bahasa Indonesia](docs/i18n/README.id.md) | [简体中文](docs/i18n/README.zh-CN.md) | [Español](docs/i18n/README.es.md) | [日本語](docs/i18n/README.ja.md) | [한국어](docs/i18n/README.ko.md) | [Français](docs/i18n/README.fr.md) | [Deutsch](docs/i18n/README.de.md) | [Português (BR)](docs/i18n/README.pt-BR.md) | [हिन्दी](docs/i18n/README.hi.md) | [العربية](docs/i18n/README.ar.md)
+> **Website**: [https://nexv.rfaturriza.my.id/](https://nexv.rfaturriza.my.id/) · **AI Agent Setup**: [`docs/AGENT-SETUP.md`](docs/AGENT-SETUP.md) · [`llms.txt`](https://nexv.rfaturriza.my.id/llms.txt)
 
 Single-binary secret manager and AI-agent credential firewall written in Rust. NEXV replaces plaintext `.env` files with runtime memory injection, OS keyring custody, locked memory (`mlock` / `VirtualLock` + `zeroize`), streaming output redaction, tamper-evident local audit logging, and zero-knowledge relay synchronization.
 
@@ -148,6 +148,7 @@ NEXV also supports HashiCorp Vault JWT auth via `NEXV_OIDC_VAULT_URL`, `NEXV_OID
 
 ## Documentation & Security
 
+- AI Agent Setup Prompt (`llms.txt` & copy widget): [`docs/AGENT-SETUP.md`](docs/AGENT-SETUP.md)
 - Full CLI & Environment Reference: [`docs/CLI-REFERENCE.md`](docs/CLI-REFERENCE.md)
 - Relay Deployment, Team RBAC & CI/CD OIDC Guide: [`docs/DEPLOYMENT-AND-CICD.md`](docs/DEPLOYMENT-AND-CICD.md)
 - Zero-Knowledge Pro & Team Tier Architecture: [`docs/PRO-TIER-ARCHITECTURE.md`](docs/PRO-TIER-ARCHITECTURE.md)
