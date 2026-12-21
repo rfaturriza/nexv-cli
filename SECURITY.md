@@ -15,7 +15,7 @@ We acknowledge reports within 48 hours and aim to ship coordinated fixes before 
 
 | Version | Supported |
 | --- | --- |
-| `0.1.x` / `1.0.x` / `1.1.x` | Yes |
+| `0.1.x` / `1.0.x` / `1.1.x` / `1.2.x` | Yes |
 
 ## Threat Model & Cryptographic Controls
 
