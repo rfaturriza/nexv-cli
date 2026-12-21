@@ -5,6 +5,10 @@
 
 Single-binary secret manager and AI-agent credential firewall written in Rust. NEXV replaces plaintext `.env` files with runtime memory injection, OS keyring custody, locked memory (`mlock` / `VirtualLock` + `zeroize`), streaming output redaction, tamper-evident local audit logging, and zero-knowledge relay synchronization.
 
+<p align="center">
+  <img src="docs/assets/nexv-demo.gif" alt="NEXV CLI demo: AI-agent firewall blocking printenv, real-time <redacted:API_KEY> stdout masking, and nexv audit verify passing BLAKE3 + Ed25519 + ML-DSA-65 checks" width="840" />
+</p>
+
 ## Architecture
 
 ```mermaid
