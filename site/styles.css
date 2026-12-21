@@ -1629,3 +1629,60 @@ a,
   text-decoration: underline;
   text-underline-offset: 3px;
 }
+
+/* ==========================================================================
+   Verified On Strip & Pricing Checkout Hint
+   ========================================================================== */
+
+.verified-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-sm) var(--space-md);
+  margin-top: var(--space-lg);
+  padding-top: var(--space-md);
+  border-top: 1px solid var(--color-border-subtle);
+}
+
+.verified-label {
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--color-muted-foreground);
+}
+
+.verified-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-sm);
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.verified-pill {
+  font-family: var(--font-mono);
+  font-size: 0.76rem;
+  color: var(--color-foreground);
+  background: var(--color-background-deep);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: 999px;
+  padding: 4px 12px;
+}
+
+.checkout-tip {
+  margin: 0 0 var(--space-sm);
+  padding: 8px 12px;
+  border-radius: var(--radius-sm);
+  background: rgba(34, 197, 94, 0.08);
+  border: 1px solid rgba(34, 197, 94, 0.28);
+  font-size: 0.8rem;
+  line-height: 1.45;
+  color: var(--color-muted-foreground);
+}
+
+.checkout-tip code {
+  color: var(--color-foreground);
+}

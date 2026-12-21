@@ -10,8 +10,8 @@
     <path d="M22 60V34L44 60V34" stroke="#F8FAFC" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
     <circle cx="58" cy="34" r="5" fill="#22C55E"/>
   </g>
-  <rect x="232" y="132" width="232" height="36" rx="8" fill="#22C55E"/>
-  <text x="252" y="156" fill="#0F172A" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="18" font-weight="700">v1.1.0 • POST-QUANTUM</text>
+  <rect x="232" y="132" width="276" height="36" rx="8" fill="#22C55E"/>
+  <text x="252" y="156" fill="#0F172A" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="18" font-weight="700">v1.2.0 • POST-QUANTUM</text>
   <text x="232" y="214" fill="#F8FAFC" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="56" font-weight="700">NEXV CLI</text>
   <text x="116" y="286" fill="#F8FAFC" font-family="system-ui, -apple-system, sans-serif" font-size="34" font-weight="600">Zero-Knowledge Secret Manager &amp;</text>
   <text x="116" y="330" fill="#22C55E" font-family="system-ui, -apple-system, sans-serif" font-size="34" font-weight="600">AI-Agent Credential Firewall</text>

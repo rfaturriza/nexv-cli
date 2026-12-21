@@ -2,7 +2,7 @@
 
 Ready-to-publish launch assets and release checklist for **NEXV CLI (`v1.2.0`)**.
 
-- **Landing Page**: `https://rfaturriza.github.io/nexv-cli/`
+- **Landing Page**: `https://nexv.rfaturriza.my.id/`
 - **Repository**: `https://github.com/rfaturriza/nexv-cli`
 - **Live Free-Tier Relay**: `https://relay.rfaturriza.my.id/healthz`
 
@@ -42,7 +42,7 @@ Ready-to-publish launch assets and release checklist for **NEXV CLI (`v1.2.0`)**
 > - Hybrid post-quantum envelopes (`X25519 + ML-KEM-768` FIPS 203) + dual-signed audit checkpoints (`Ed25519 + ML-DSA-65` FIPS 204), while keeping only a 32-byte seed in the OS keyring so Windows Credential Manager's 2,560-byte cap isn't exceeded.
 > - Optional zero-knowledge sync (`nexv serve` self-hosted OR opt-in Free-Tier Cloudflare Workers + Durable Objects relay at `https://relay.rfaturriza.my.id`), OIDC JWKS CI/CD gating (`RS256`–`ES384`), and owner-signed checkpoint compaction (`nexv vault compact`).
 >
-> Website + interactive demo: `https://rfaturriza.github.io/nexv-cli/`
+> Website + interactive demo: `https://nexv.rfaturriza.my.id/`
 >
 > Would love feedback on the threat model (`SECURITY.md` / `docs/SECURITY-WHITEPAPER.md`), Windows/Linux keyring edge cases, or how you sandbox secrets around coding agents!
 
@@ -56,7 +56,7 @@ Ready-to-publish launch assets and release checklist for **NEXV CLI (`v1.2.0`)**
 - Built in Rust edition 2024 (`workspace.lints` with `unsafe_code = "deny"` outside `nexv-crypto/src/memory.rs`, `clippy::pedantic = "deny"`, disallowed `String::from_utf8` to prevent accidental heap leaks, and 4 `cargo-fuzz` targets).
 - Why keep a 32-byte HKDF seed in OS keyrings? Raw `ML-KEM-768` decapsulation keys (`2,400` B) sit uncomfortably close to Windows Credential Manager's `2,560`-byte `CredentialBlobSize` limit, so NEXV stores a 32-byte seed and expands `(Ed25519, X25519, ML-KEM-768 64B d||z, ML-DSA-65)` deterministically in locked RAM only during crypto ops.
 - Measured `--release` numbers on Apple Silicon: `1,388.82 MB/s` peak redactor scan across chunk boundaries; `5.40 ms` average `nexv run` overhead; `3.00 ms` `ML-DSA-65` signature verify in Cloudflare Workers (`workerd`).
-- Link: `https://rfaturriza.github.io/nexv-cli/` and `https://github.com/rfaturriza/nexv-cli`.
+- Link: `https://nexv.rfaturriza.my.id/` and `https://github.com/rfaturriza/nexv-cli`.
 
 ---
 
@@ -83,4 +83,4 @@ Ready-to-publish launch assets and release checklist for **NEXV CLI (`v1.2.0`)**
 
 5/ Local offline mode is the default (`$0`). Want multi-device team sync or GitHub OIDC CI gating without hosting a server? Opt into our Free-Tier Cloudflare Workers + Durable Objects relay (`nexv relay set --free`), squash history via `nexv vault compact`, or self-host in minutes.
 
-Try it: `brew install rfaturriza/tap/nexv` | Docs & Demo: `https://rfaturriza.github.io/nexv-cli/`
+Try it: `brew install rfaturriza/tap/nexv` | Docs & Demo: `https://nexv.rfaturriza.my.id/`
