@@ -1587,7 +1587,7 @@ dependencies = [
 
 [[package]]
 name = "nexv-agent-guard"
-version = "1.2.0"
+version = "1.2.1"
 dependencies = [
  "anyhow",
  "serde_json",
@@ -1597,7 +1597,7 @@ dependencies = [
 
 [[package]]
 name = "nexv-audit"
-version = "1.2.0"
+version = "1.2.1"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -1614,7 +1614,7 @@ dependencies = [
 
 [[package]]
 name = "nexv-cli"
-version = "1.2.0"
+version = "1.2.1"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -1638,7 +1638,7 @@ dependencies = [
 
 [[package]]
 name = "nexv-crypto"
-version = "1.2.0"
+version = "1.2.1"
 dependencies = [
  "aes 0.8.4",
  "aes-gcm 0.10.3",
@@ -1665,7 +1665,7 @@ dependencies = [
 
 [[package]]
 name = "nexv-keyring"
-version = "1.2.0"
+version = "1.2.1"
 dependencies = [
  "anyhow",
  "keyring",
@@ -1681,7 +1681,7 @@ dependencies = [
 
 [[package]]
 name = "nexv-runner"
-version = "1.2.0"
+version = "1.2.1"
 dependencies = [
  "aho-corasick",
  "anyhow",
@@ -1696,7 +1696,7 @@ dependencies = [
 
 [[package]]
 name = "nexv-sync"
-version = "1.2.0"
+version = "1.2.1"
 dependencies = [
  "anyhow",
  "aws-lc-rs",
@@ -1719,7 +1719,7 @@ dependencies = [
 
 [[package]]
 name = "nexv-vault"
-version = "1.2.0"
+version = "1.2.1"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
