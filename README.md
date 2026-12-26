@@ -75,8 +75,11 @@ nexv init
 # 2. Import an existing .env file and overwrite/delete the plaintext source
 nexv import .env --shred
 
-# 3. Store or update a secret interactively (or via --stdin)
+# 3. Store or update a secret interactively (defaults to --env dev; use --env prod for production)
 nexv set API_KEY
+nexv set --env prod API_KEY
+# Or pipe silently without saving the secret in shell history (zsh/bash):
+read -rs "VAL?Secret: " && echo && printf '%s\n' "$VAL" | nexv set --env prod --stdin API_KEY && unset VAL
 
 # 4. Run a command with secrets injected in child memory and redacted output
 nexv run -- cargo test
