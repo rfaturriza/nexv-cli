@@ -53,9 +53,9 @@ fn merge(settings: &mut Value, client: &str) -> Result<()> {
         }
     } else {
         let matcher = if client == "antigravity" {
-            "run_command|view_file|write_to_file|replace_file_content"
+            "run_command|read_file|write_file|edit_file|view_file|write_to_file|replace_file_content|multi_replace_file_content"
         } else {
-            "Bash|PowerShell|Read|Edit|Write|apply_patch"
+            "Bash|PowerShell|Read|Edit|MultiEdit|Write|apply_patch"
         };
         for event in ["PreToolUse", "PostToolUse"] {
             let handler = if event == "PostToolUse" {
@@ -128,35 +128,74 @@ pub fn install(root: &Path) -> Result<()> {
     Ok(())
 }
 
-fn forbidden(text: &str) -> bool {
-    let text = text.to_ascii_lowercase();
+fn forbidden_path(path: &str) -> bool {
+    let normalized = path.trim().to_ascii_lowercase().replace('\\', "/");
+    let file_name = normalized.rsplit('/').next().unwrap_or(&normalized);
+
+    let is_safe_env_template = matches!(
+        file_name,
+        ".env.example" | ".env.sample" | ".env.template"
+    );
+    if !is_safe_env_template && (file_name == ".env" || file_name.starts_with(".env.")) {
+        return true;
+    }
+
+    [
+        "device.json",
+        "nexv.toml",
+        ".sqlite",
+        "hooks.json",
+        ".claude/settings",
+        ".codex/hooks",
+        ".cursor/hooks",
+        ".agents/hooks",
+    ]
+    .iter()
+    .any(|pattern| normalized.contains(pattern))
+}
+
+fn forbidden_command(text: &str) -> bool {
+    let normalized = text.to_ascii_lowercase().replace('\\', "/");
     if [
         ".env",
         "device.json",
         "nexv.toml",
-        "vault.sqlite",
+        ".sqlite",
         "hooks.json",
         ".claude/settings",
+        ".codex/hooks",
+        ".cursor/hooks",
+        ".agents/hooks",
         "os.environ",
+        "from os import environ",
         "process.env",
+        "deno.env",
+        "bun.env",
+        "std::env::var",
+        "std::env::vars",
+        "platform.environment",
+        "system.getenv",
         "getenv(",
         "$env:",
+        "env[",
     ]
     .iter()
-    .any(|pattern| text.contains(pattern))
+    .any(|pattern| normalized.contains(pattern))
     {
         return true;
     }
-    let words: Vec<_> = text
+
+    let words: Vec<_> = normalized
         .split(|c: char| !c.is_ascii_alphanumeric() && c != '_')
         .filter(|s| !s.is_empty())
         .collect();
+
     words.iter().any(|w| {
         matches!(
             *w,
             "printenv" | "env" | "set" | "export" | "declare" | "compgen"
         )
-    }) || (words.contains(&"echo") && text.contains('$'))
+    }) || (words.contains(&"echo") && normalized.contains('$'))
         || (words.contains(&"nexv")
             && words.iter().any(|word| {
                 matches!(
@@ -178,31 +217,99 @@ fn forbidden(text: &str) -> bool {
             }))
 }
 
-fn deny_input(value: &Value) -> bool {
-    let tool = value
-        .get("tool_input")
-        .or_else(|| value.get("toolInput"))
-        .unwrap_or(value);
-    let mut found = false;
-    for key in [
-        "command",
-        "CommandLine",
-        "command_line",
-        "cmd",
-        "file_path",
-        "path",
-        "AbsolutePath",
-        "TargetFile",
-        "input",
-        "patch",
-    ] {
-        if let Some(field) = tool.get(key) {
-            found = true;
-            if field.as_str().is_none_or(forbidden) {
+fn forbidden_patch(patch: &str) -> bool {
+    let mut found_target = false;
+    for raw_line in patch.lines() {
+        let line = raw_line.trim();
+        let target = line
+            .strip_prefix("*** Add File:")
+            .or_else(|| line.strip_prefix("*** Update File:"))
+            .or_else(|| line.strip_prefix("*** Delete File:"))
+            .or_else(|| line.strip_prefix("*** Move to:"))
+            .map(str::trim)
+            .or_else(|| {
+                line.strip_prefix("--- ")
+                    .or_else(|| line.strip_prefix("+++ "))
+                    .map(|p| {
+                        let p = p.split('\t').next().unwrap_or(p).trim();
+                        p.strip_prefix("a/")
+                            .or_else(|| p.strip_prefix("b/"))
+                            .unwrap_or(p)
+                    })
+                    .filter(|p| *p != "/dev/null")
+            });
+
+        if let Some(path) = target {
+            found_target = true;
+            if path.is_empty() || forbidden_path(path) {
                 return true;
             }
         }
     }
+    !found_target
+}
+
+fn deny_input(value: &Value) -> bool {
+    let tool = value
+        .get("tool_input")
+        .or_else(|| value.get("toolInput"))
+        .or_else(|| value.get("arguments"))
+        .unwrap_or(value);
+    let mut found = false;
+
+    for key in ["command", "CommandLine", "command_line", "cmd", "input"] {
+        if let Some(field) = tool.get(key) {
+            found = true;
+            if field.as_str().is_none_or(forbidden_command) {
+                return true;
+            }
+        }
+    }
+
+    for key in [
+        "file_path",
+        "filepath",
+        "path",
+        "Path",
+        "file",
+        "target_file",
+        "AbsolutePath",
+        "TargetFile",
+        "uri",
+    ] {
+        if let Some(field) = tool.get(key) {
+            found = true;
+            if field.as_str().is_none_or(forbidden_path) {
+                return true;
+            }
+        }
+    }
+
+    for key in ["paths", "files"] {
+        if let Some(arr) = tool.get(key).and_then(Value::as_array) {
+            found = true;
+            if arr.iter().any(|v| v.as_str().is_none_or(forbidden_path)) {
+                return true;
+            }
+        }
+    }
+
+    if let Some(field) = tool.get("patch") {
+        found = true;
+        if field.as_str().is_none_or(forbidden_patch) {
+            return true;
+        }
+    }
+
+    for key in ["pattern", "query"] {
+        if let Some(field) = tool.get(key) {
+            found = true;
+            if field.as_str().is_none_or(forbidden_path) {
+                return true;
+            }
+        }
+    }
+
     !found
 }
 
@@ -289,9 +396,17 @@ mod tests {
             br#"{"tool_input":{"command":"printenv"}}"#.as_slice(),
             br#"{"tool_input":{"command":"python -c 'import os; print(os.environ)'"}}"#.as_slice(),
             br#"{"tool_input":{"command":"node -e 'console.log(process.env)'"}}"#.as_slice(),
+            br#"{"tool_input":{"command":"deno eval 'console.log(Deno.env.toObject())'"}}"#.as_slice(),
             br#"{"tool_input":{"command":"echo $API_KEY"}}"#.as_slice(),
             br#"{"tool_input":{"command":"nexv get API_KEY"}}"#.as_slice(),
             br#"{"tool_input":{"file_path":"nexv.toml"}}"#.as_slice(),
+            br#"{"tool_input":{"file_path":".env"}}"#.as_slice(),
+            br#"{"tool_input":{"filepath":".env.local"}}"#.as_slice(),
+            br#"{"tool_input":{"Path":"/repo/.claude/settings.json"}}"#.as_slice(),
+            br#"{"arguments":{"target_file":"vault.sqlite"}}"#.as_slice(),
+            br#"{"tool_input":{"paths":["src/lib/env.ts",".env"]}}"#.as_slice(),
+            br#"{"tool_input":{"patch":"*** Begin Patch\n*** Update File: .env\n+SECRET=1\n"}}"#.as_slice(),
+            br#"{"tool_input":{"patch":"no file header here"}}"#.as_slice(),
             br#"{"tool_input":{}}"#.as_slice(),
             b"malformed".as_slice(),
         ];
@@ -313,18 +428,32 @@ mod tests {
             assert_eq!(val["decision"], "block");
         }
 
-        let safe = br#"{"tool_input":{"command":"nexv run -- cargo test"}}"#;
-        for client in ["claude", "codex", "cursor", "antigravity"] {
-            let mut out = Vec::new();
-            respond(client, false, safe.as_slice(), &mut out)?;
-            let val: Value = serde_json::from_slice(&out)?;
-            if client == "cursor" {
-                assert_eq!(val["permission"], "allow");
-            } else {
-                assert_eq!(val, json!({}));
+        let safe_inputs = [
+            br#"{"tool_input":{"command":"nexv run -- cargo test"}}"#.as_slice(),
+            br#"{"tool_input":{"file_path":"src/lib/env.ts"}}"#.as_slice(),
+            br#"{"tool_input":{"filepath":"src/export-utils.ts"}}"#.as_slice(),
+            br#"{"tool_input":{"Path":"/repo/src/set-theme.tsx"}}"#.as_slice(),
+            br#"{"toolInput":{"TargetFile":"src/lib/env.ts"}}"#.as_slice(),
+            br#"{"arguments":{"paths":["src/lib/env.ts","src/export-utils.ts"]}}"#.as_slice(),
+            br#"{"file_path":".env.example"}"#.as_slice(),
+            br#"{"tool_input":{"file_path":".env.template"}}"#.as_slice(),
+            br#"{"tool_input":{"query":"env"}}"#.as_slice(),
+            br#"{"tool_input":{"patch":"*** Begin Patch\n*** Update File: src/lib/env.ts\n+const x = process.env.PORT;\n"}}"#.as_slice(),
+        ];
+
+        for safe in safe_inputs {
+            for client in ["claude", "codex", "cursor", "antigravity"] {
+                let mut out = Vec::new();
+                respond(client, false, safe, &mut out)?;
+                let val: Value = serde_json::from_slice(&out)?;
+                if client == "cursor" {
+                    assert_eq!(val["permission"], "allow");
+                } else {
+                    assert_eq!(val, json!({}));
+                }
             }
         }
-        assert!(respond("unknown", false, safe.as_slice(), Vec::new()).is_err());
+        assert!(respond("unknown", false, safe_inputs[0], Vec::new()).is_err());
         Ok(())
     }
 }
