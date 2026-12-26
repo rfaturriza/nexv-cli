@@ -53,9 +53,9 @@ fn merge(settings: &mut Value, client: &str) -> Result<()> {
         }
     } else {
         let matcher = if client == "antigravity" {
-            "run_command|read_file|write_file|edit_file|view_file|write_to_file|replace_file_content|multi_replace_file_content"
+            "run_command|read_file|write_file|edit_file|view_file|write_to_file|replace_file_content|multi_replace_file_content|grep_search|find_by_name"
         } else {
-            "Bash|PowerShell|Read|Edit|MultiEdit|Write|apply_patch"
+            "Bash|PowerShell|Read|Edit|MultiEdit|Write|apply_patch|Grep|Glob"
         };
         for event in ["PreToolUse", "PostToolUse"] {
             let handler = if event == "PostToolUse" {
@@ -80,6 +80,11 @@ fn merge(settings: &mut Value, client: &str) -> Result<()> {
             "Bash(nexv get *)",
             "Bash(nexv recovery *)",
             "Bash(nexv revoke *)",
+            "Bash(nexv allow *)",
+            "Bash(nexv guard *)",
+            "Bash(nexv rm *)",
+            "Bash(nexv unlock *)",
+            "Bash(printenv)",
             "Bash(printenv *)",
         ] {
             append_unique(&mut settings["permissions"]["deny"], json!(rule))?;
@@ -361,6 +366,19 @@ mod tests {
         let deny = parsed["permissions"]["deny"].as_array().unwrap();
         assert!(deny.contains(&json!("Read(./secrets.txt)")));
         assert!(deny.contains(&json!("Read(./.env)")));
+        assert!(deny.contains(&json!("Bash(printenv)")));
+        assert!(deny.contains(&json!("Bash(nexv unlock *)")));
+        let pre_matcher = parsed["hooks"]["PreToolUse"][0]["matcher"]
+            .as_str()
+            .unwrap();
+        assert!(pre_matcher.contains("Grep|Glob"));
+
+        let antigravity: Value =
+            serde_json::from_str(&fs::read_to_string(dir.path().join(".agents/hooks.json"))?)?;
+        let ag_matcher = antigravity["hooks"]["PreToolUse"][0]["matcher"]
+            .as_str()
+            .unwrap();
+        assert!(ag_matcher.contains("grep_search|find_by_name"));
 
         for (_, folder, file) in CLIENTS {
             assert!(dir.path().join(folder).join(file).is_file());

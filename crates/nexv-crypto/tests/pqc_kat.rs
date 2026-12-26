@@ -278,3 +278,30 @@ fn hybrid_combiner_rejects_downgrade_tamper_and_key_substitution() -> Result<()>
     assert!(alice.public().wrap(&bad_dek, b"ctx").is_err());
     Ok(())
 }
+
+#[test]
+fn v2_pq_hybrid_identity_and_envelope_regression_smoke() -> Result<()> {
+    let seed = LockedBuffer::copy(&[0x42; 32])?;
+    let id = Identity::from_seed(&seed)?;
+    let pub_dev = id.public();
+    pub_dev.validate()?;
+    assert!(pub_dev.has_pq());
+    assert_eq!(
+        pub_dev.pairing_fingerprint()?,
+        id.public().pairing_fingerprint()?
+    );
+    // Lock deterministic key sizes for pre-1.0 ml-kem / ml-dsa compatibility.
+    assert_eq!(
+        STANDARD
+            .decode(pub_dev.pq_wrapping.as_deref().unwrap())?
+            .len(),
+        nexv_crypto::ML_KEM_768_EK_LEN
+    );
+    assert_eq!(
+        STANDARD
+            .decode(pub_dev.pq_signing.as_deref().unwrap())?
+            .len(),
+        nexv_crypto::ML_DSA_65_VK_LEN
+    );
+    Ok(())
+}

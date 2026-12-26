@@ -21,6 +21,9 @@ fn agent(name: &str) -> bool {
         "antigravity",
         "mcp",
         "gemini-cli",
+        "aider",
+        "cline",
+        "opencode",
     ]
     .iter()
     .any(|tag| lower.contains(tag))
@@ -112,10 +115,12 @@ pub fn unsafe_command(argv: &[String]) -> bool {
             | "dash"
             | "csh"
     ) || argv.iter().skip(1).any(|arg| {
+        let lower = arg.to_ascii_lowercase();
         matches!(
-            arg.as_str(),
-            "-c" | "-e" | "-p" | "--eval" | "--print" | "-Command"
-        )
+            lower.as_str(),
+            "-c" | "-e" | "-p" | "--eval" | "--print" | "-command" | "-enc" | "-encodedcommand"
+        ) || lower.starts_with("--eval=")
+            || lower.starts_with("--print=")
     })
 }
 
@@ -135,12 +140,20 @@ mod tests {
             vec!["env"],
             vec!["echo", "$SECRET"],
             vec!["nexv", "get", "SECRET"],
-            vec!["python3", "-c", "import os; print(os.environ)"],
+            vec!["python3", "-C", "import os; print(os.environ)"],
             vec!["node", "-e", "console.log(process.env)"],
+            vec!["node", "--eval=console.log(process.env)"],
+            vec!["pwsh", "-command", "Get-ChildItem Env:"],
+            vec!["powershell", "-EncodedCommand", "ZQBjAGgAbwA="],
+            vec!["powershell", "-enc", "ZQBjAGgAbwA="],
             vec!["ruby", "--eval", "puts ENV"],
         ] {
             let argv: Vec<String> = blocked.into_iter().map(str::to_owned).collect();
             assert!(unsafe_command(&argv), "expected blocked: {argv:?}");
+        }
+
+        for expected_agent in ["aider", "cline", "opencode", "claude-code", "gemini-cli"] {
+            assert!(agent(expected_agent), "expected agent: {expected_agent}");
         }
 
         for allowed in [
