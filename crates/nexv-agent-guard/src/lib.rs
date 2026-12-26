@@ -97,6 +97,10 @@ pub fn unsafe_command(argv: &[String]) -> bool {
         .and_then(|s| s.to_str())
         .unwrap_or_default()
         .to_ascii_lowercase();
+    let interpreter = name == "python"
+        || name.starts_with("python3")
+        || name.starts_with("python2")
+        || matches!(name.as_str(), "node" | "nodejs" | "ruby" | "perl");
     matches!(
         name.as_str(),
         "" | "env"
@@ -119,8 +123,23 @@ pub fn unsafe_command(argv: &[String]) -> bool {
         matches!(
             lower.as_str(),
             "-c" | "-e" | "-p" | "--eval" | "--print" | "-command" | "-enc" | "-encodedcommand"
-        ) || lower.starts_with("--eval=")
-            || lower.starts_with("--print=")
+        ) || [
+            "-c=",
+            "-e=",
+            "-p=",
+            "--eval=",
+            "--print=",
+            "-command=",
+            "-command:",
+            "-enc=",
+            "-enc:",
+            "-encodedcommand=",
+            "-encodedcommand:",
+        ]
+        .iter()
+        .any(|prefix| lower.starts_with(prefix))
+            || (interpreter
+                && (lower.starts_with("-c") || lower.starts_with("-e") || lower.starts_with("-p")))
     })
 }
 
@@ -141,11 +160,17 @@ mod tests {
             vec!["echo", "$SECRET"],
             vec!["nexv", "get", "SECRET"],
             vec!["python3", "-C", "import os; print(os.environ)"],
+            vec!["python3", "-c=import os"],
+            vec!["python3", "-cimport os"],
             vec!["node", "-e", "console.log(process.env)"],
+            vec!["node", "-econsole.log(process.env)"],
             vec!["node", "--eval=console.log(process.env)"],
+            vec!["node", "--print=process.env"],
             vec!["pwsh", "-command", "Get-ChildItem Env:"],
+            vec!["pwsh", "-Command:Get-ChildItem Env:"],
             vec!["powershell", "-EncodedCommand", "ZQBjAGgAbwA="],
             vec!["powershell", "-enc", "ZQBjAGgAbwA="],
+            vec!["powershell", "-enc:ZQBjAGgAbwA="],
             vec!["ruby", "--eval", "puts ENV"],
         ] {
             let argv: Vec<String> = blocked.into_iter().map(str::to_owned).collect();
@@ -158,6 +183,7 @@ mod tests {
 
         for allowed in [
             vec!["cargo", "test"],
+            vec!["go", "test", "-cover"],
             vec!["python3", "manage.py", "migrate"],
             vec!["/usr/bin/true"],
         ] {

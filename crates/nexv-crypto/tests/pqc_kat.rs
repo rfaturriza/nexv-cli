@@ -279,18 +279,28 @@ fn hybrid_combiner_rejects_downgrade_tamper_and_key_substitution() -> Result<()>
     Ok(())
 }
 
+#[derive(Deserialize)]
+struct GoldenV2RegressionVector {
+    seed_hex: String,
+    pairing_fingerprint: String,
+    dek_hex: String,
+    wrap_context: String,
+    wrapped_key: WrappedKey,
+    sig_domain: String,
+    sig_message: String,
+    ml_dsa_signature: String,
+}
+
 #[test]
-fn v2_pq_hybrid_identity_and_envelope_regression_smoke() -> Result<()> {
-    let seed = LockedBuffer::copy(&[0x42; 32])?;
+fn v2_pq_hybrid_identity_and_envelope_regression_golden() -> Result<()> {
+    let vector: GoldenV2RegressionVector =
+        serde_json::from_str(include_str!("fixtures/v2_pq_hybrid_golden.json"))?;
+    let seed = LockedBuffer::copy(&hex::decode(&vector.seed_hex)?)?;
     let id = Identity::from_seed(&seed)?;
     let pub_dev = id.public();
     pub_dev.validate()?;
     assert!(pub_dev.has_pq());
-    assert_eq!(
-        pub_dev.pairing_fingerprint()?,
-        id.public().pairing_fingerprint()?
-    );
-    // Lock deterministic key sizes for pre-1.0 ml-kem / ml-dsa compatibility.
+    assert_eq!(pub_dev.pairing_fingerprint()?, vector.pairing_fingerprint);
     assert_eq!(
         STANDARD
             .decode(pub_dev.pq_wrapping.as_deref().unwrap())?
@@ -302,6 +312,20 @@ fn v2_pq_hybrid_identity_and_envelope_regression_smoke() -> Result<()> {
             .decode(pub_dev.pq_signing.as_deref().unwrap())?
             .len(),
         nexv_crypto::ML_DSA_65_VK_LEN
+    );
+
+    vector.wrapped_key.validate()?;
+    let unwrapped = id.unwrap_key(&vector.wrapped_key, vector.wrap_context.as_bytes())?;
+    assert_eq!(unwrapped.expose(), hex::decode(&vector.dek_hex)?.as_slice());
+
+    pub_dev.verify_pq(
+        vector.sig_domain.as_bytes(),
+        vector.sig_message.as_bytes(),
+        &vector.ml_dsa_signature,
+    )?;
+    assert_eq!(
+        id.sign_pq(vector.sig_domain.as_bytes(), vector.sig_message.as_bytes())?,
+        vector.ml_dsa_signature
     );
     Ok(())
 }
