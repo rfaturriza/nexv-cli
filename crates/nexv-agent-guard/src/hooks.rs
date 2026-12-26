@@ -132,10 +132,8 @@ fn forbidden_path(path: &str) -> bool {
     let normalized = path.trim().to_ascii_lowercase().replace('\\', "/");
     let file_name = normalized.rsplit('/').next().unwrap_or(&normalized);
 
-    let is_safe_env_template = matches!(
-        file_name,
-        ".env.example" | ".env.sample" | ".env.template"
-    );
+    let is_safe_env_template =
+        matches!(file_name, ".env.example" | ".env.sample" | ".env.template");
     if !is_safe_env_template && (file_name == ".env" || file_name.starts_with(".env.")) {
         return true;
     }
@@ -396,7 +394,8 @@ mod tests {
             br#"{"tool_input":{"command":"printenv"}}"#.as_slice(),
             br#"{"tool_input":{"command":"python -c 'import os; print(os.environ)'"}}"#.as_slice(),
             br#"{"tool_input":{"command":"node -e 'console.log(process.env)'"}}"#.as_slice(),
-            br#"{"tool_input":{"command":"deno eval 'console.log(Deno.env.toObject())'"}}"#.as_slice(),
+            br#"{"tool_input":{"command":"deno eval 'console.log(Deno.env.toObject())'"}}"#
+                .as_slice(),
             br#"{"tool_input":{"command":"echo $API_KEY"}}"#.as_slice(),
             br#"{"tool_input":{"command":"nexv get API_KEY"}}"#.as_slice(),
             br#"{"tool_input":{"file_path":"nexv.toml"}}"#.as_slice(),
@@ -405,7 +404,8 @@ mod tests {
             br#"{"tool_input":{"Path":"/repo/.claude/settings.json"}}"#.as_slice(),
             br#"{"arguments":{"target_file":"vault.sqlite"}}"#.as_slice(),
             br#"{"tool_input":{"paths":["src/lib/env.ts",".env"]}}"#.as_slice(),
-            br#"{"tool_input":{"patch":"*** Begin Patch\n*** Update File: .env\n+SECRET=1\n"}}"#.as_slice(),
+            br#"{"tool_input":{"patch":"*** Begin Patch\n*** Update File: .env\n+SECRET=1\n"}}"#
+                .as_slice(),
             br#"{"tool_input":{"patch":"no file header here"}}"#.as_slice(),
             br#"{"tool_input":{}}"#.as_slice(),
             b"malformed".as_slice(),
