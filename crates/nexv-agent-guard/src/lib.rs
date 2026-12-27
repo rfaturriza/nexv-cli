@@ -29,6 +29,33 @@ fn agent(name: &str) -> bool {
     .any(|tag| lower.contains(tag))
 }
 
+/// Interactive shells are the only ancestor that proves a live human session.
+/// `sh`/`dash` wrappers are deliberately excluded: they are exactly how a
+/// scripted caller wraps the invocations it does not want attributed.
+fn human_shell(name: &str) -> bool {
+    let trimmed = name.trim_start_matches('-');
+    let lower = trimmed
+        .strip_suffix(".exe")
+        .unwrap_or(trimmed)
+        .to_ascii_lowercase();
+    matches!(
+        lower.as_str(),
+        "bash" | "zsh" | "fish" | "nu" | "nushell" | "pwsh" | "powershell"
+    )
+}
+
+/// A walked ancestry that shows neither an agent nor an interactive shell is
+/// inconclusive. `setsid` plus parent exit reparents `nexv` to PID 1
+/// (init/systemd/launchd) and `env -i` strips every marker variable, erasing
+/// the launching agent from both attribution inputs; trusting the severed
+/// chain would let any scripted caller launder its invocation past the
+/// restricted-subcommand gate and the `nexv run` allowlist. Fail closed
+/// instead: keep whatever restriction already accumulated, and require a
+/// recognized live shell before a truncated chain may run unrestricted.
+fn unattributed_ancestry(restricted: bool, parents: &[(u32, String)]) -> bool {
+    restricted || !parents.iter().any(|(_, name)| human_shell(name))
+}
+
 impl Caller {
     /// Detection is additive. Missing process information cannot clear a marker.
     #[must_use]
@@ -69,6 +96,9 @@ impl Caller {
                 caller.parents.push((pid.as_u32(), name.into_owned()));
             }
             if pid.as_u32() <= 1 {
+                // Orphan-reparent truncation: fail closed unless the walked
+                // chain proves an agent (already restricted) or a live shell.
+                caller.restricted = unattributed_ancestry(caller.restricted, &caller.parents);
                 return caller;
             }
             let Some(parent) = process.parent() else {
@@ -76,6 +106,7 @@ impl Caller {
                 return caller;
             };
             if parent.as_u32() == 0 {
+                caller.restricted = unattributed_ancestry(caller.restricted, &caller.parents);
                 return caller;
             }
             pid = parent;
@@ -190,5 +221,69 @@ mod tests {
             let argv: Vec<String> = allowed.into_iter().map(str::to_owned).collect();
             assert!(!unsafe_command(&argv), "expected allowed: {argv:?}");
         }
+    }
+
+    #[test]
+    fn human_shell_matches_interactive_shells_only() {
+        for name in [
+            "bash",
+            "-bash",
+            "zsh",
+            "fish",
+            "nu",
+            "nushell",
+            "pwsh",
+            "powershell",
+            "powershell.exe",
+        ] {
+            assert!(human_shell(name), "expected shell: {name}");
+        }
+        for name in [
+            "sh",
+            "dash",
+            "csh",
+            "init",
+            "systemd",
+            "launchd",
+            "claude",
+            "codex",
+            "",
+        ] {
+            assert!(!human_shell(name), "expected non-shell: {name}");
+        }
+    }
+
+    #[test]
+    fn severed_ancestry_fails_closed() {
+        // setsid + parent exit reparents nexv to PID 1; env -i scrubbed the
+        // markers. No agent name and no interactive shell is left to see.
+        for chain in [
+            vec![(1, "init".to_owned())],
+            vec![(1, "systemd".to_owned())],
+            vec![(1, "launchd".to_owned())],
+            // a surviving wrapper shell is not a live interactive session
+            vec![(4100, "sh".to_owned()), (1, "init".to_owned())],
+        ] {
+            assert!(
+                unattributed_ancestry(false, &chain),
+                "expected restricted: {chain:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn recognized_ancestry_keeps_prior_verdict() {
+        // live human session: interactive shell in the walked chain
+        let human = vec![
+            (4100, "bash".to_owned()),
+            (4000, "sshd".to_owned()),
+            (1, "init".to_owned()),
+        ];
+        assert!(!unattributed_ancestry(false, &human));
+        // agent session: already restricted, stays restricted
+        let agent_chain = vec![(910, "node (claude)".to_owned()), (1, "init".to_owned())];
+        assert!(unattributed_ancestry(true, &agent_chain));
+        // markers alone also stay restricted
+        assert!(unattributed_ancestry(true, &[(1, "init".to_owned())]));
     }
 }
