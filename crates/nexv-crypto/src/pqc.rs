@@ -213,6 +213,15 @@ fn v2_transcript(
     Ok(*h.finalize().as_bytes())
 }
 
+/// Derives the 32-byte AES-256-GCM key-encryption key (KEK) and 12-byte nonce
+/// from the hybrid X25519 + ML-KEM-768 shared secrets bound to the full KEM
+/// transcript.
+///
+/// # Single-Shot Invariant
+/// Like HPKE (RFC 9180), the deterministic 12-byte nonce derived here is only
+/// safe when this `(kek, nonce)` pair wraps **at most one** DEK per fresh
+/// hybrid KEM encapsulation (`wrap_v2`). Never reuse `combine_hybrid_okm`
+/// across multiple `encrypt_in_place_detached` invocations.
 fn combine_hybrid_okm(
     ss_x25519: &[u8],
     ss_mlkem768: &[u8],

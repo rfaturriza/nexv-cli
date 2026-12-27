@@ -105,6 +105,16 @@ fn percent_encode(value: &[u8], dst: &mut [u8], hex: &[u8; 16], form: bool) -> u
     n
 }
 
+fn hex_encode(value: &[u8], dst: &mut [u8], hex: &[u8; 16]) -> usize {
+    let mut n = 0;
+    for &c in value {
+        dst[n] = hex[usize::from(c >> 4)];
+        dst[n + 1] = hex[usize::from(c & 15)];
+        n += 2;
+    }
+    n
+}
+
 impl Redactor {
     /// # Errors
     /// Compiles all variants in locked scratch memory. Rejects oversized input
@@ -115,7 +125,7 @@ impl Redactor {
             size <= 256 * 1024 && values.len() <= 256,
             "too much redaction data"
         );
-        let mut scratch = LockedBuffer::new(size * 16 + values.len() * 8)?;
+        let mut scratch = LockedBuffer::new(size * 20 + values.len() * 16)?;
         let mut tail = scratch.expose_mut();
         let mut patterns: Vec<&[u8]> = Vec::new();
         let mut labels = Vec::new();
@@ -139,6 +149,10 @@ impl Redactor {
                 variants.extend([padded, &padded[..n]]);
             }
             for hex in [b"0123456789ABCDEF", b"0123456789abcdef"] {
+                let (hex_buf, rest) = tail.split_at_mut(raw.len() * 2);
+                tail = rest;
+                let hex_len = hex_encode(raw, hex_buf, hex);
+                variants.push(&hex_buf[..hex_len]);
                 for form in [false, true] {
                     let (buf, rest) = tail.split_at_mut(raw.len() * 3);
                     tail = rest;

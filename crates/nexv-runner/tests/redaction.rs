@@ -132,3 +132,21 @@ fn throughput_sla_meets_500_mb_per_sec_with_20_secrets() -> Result<()> {
     );
     Ok(())
 }
+
+#[test]
+fn hex_encoded_secrets_are_redacted_in_both_cases() -> Result<()> {
+    let mut values = BTreeMap::new();
+    values.insert("TOK".into(), LockedBuffer::copy(b"Secret?")?);
+    let redactor = Redactor::new(&values)?;
+    let mut out = Vec::new();
+    // "Secret?" in hex: 5365637265743f / 5365637265743F
+    redactor.copy(
+        b"lower=5365637265743f upper=5365637265743F raw=Secret?".as_slice(),
+        &mut out,
+    )?;
+    assert_eq!(
+        out,
+        b"lower=<redacted:TOK> upper=<redacted:TOK> raw=<redacted:TOK>"
+    );
+    Ok(())
+}
