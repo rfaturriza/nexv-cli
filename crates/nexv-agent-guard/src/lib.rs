@@ -24,6 +24,8 @@ fn agent(name: &str) -> bool {
         "aider",
         "cline",
         "opencode",
+        "grok",
+        "agent-host",
     ]
     .iter()
     .any(|tag| lower.contains(tag))
@@ -187,7 +189,15 @@ mod tests {
             assert!(unsafe_command(&argv), "expected blocked: {argv:?}");
         }
 
-        for expected_agent in ["aider", "cline", "opencode", "claude-code", "gemini-cli"] {
+        for expected_agent in [
+            "aider",
+            "cline",
+            "opencode",
+            "grok",
+            "agent-host",
+            "claude-code",
+            "gemini-cli",
+        ] {
             assert!(agent(expected_agent), "expected agent: {expected_agent}");
         }
 

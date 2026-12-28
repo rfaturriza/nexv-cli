@@ -55,7 +55,7 @@ fn merge(settings: &mut Value, client: &str) -> Result<()> {
         let matcher = if client == "antigravity" {
             "run_command|read_file|write_file|edit_file|view_file|write_to_file|replace_file_content|multi_replace_file_content|grep_search|find_by_name"
         } else {
-            "Bash|PowerShell|Read|Edit|MultiEdit|Write|apply_patch|Grep|Glob"
+            "Bash|PowerShell|Read|Edit|MultiEdit|Write|NotebookEdit|apply_patch|Grep|Glob"
         };
         for event in ["PreToolUse", "PostToolUse"] {
             let handler = if event == "PostToolUse" {
@@ -348,6 +348,7 @@ fn deny_input(value: &Value) -> bool {
         "SearchPath",
         "SearchDirectory",
         "search_path",
+        "target_notebook",
         "uri",
     ] {
         if let Some(field) = tool.get(key) {
@@ -355,6 +356,13 @@ fn deny_input(value: &Value) -> bool {
             if field.as_str().is_none_or(forbidden_path) {
                 return true;
             }
+        }
+    }
+
+    if let Some(field) = value.get("resolvedPath") {
+        found = true;
+        if field.as_str().is_none_or(forbidden_path) {
+            return true;
         }
     }
 
@@ -374,7 +382,7 @@ fn deny_input(value: &Value) -> bool {
         }
     }
 
-    for key in ["pattern", "Pattern", "query", "Query"] {
+    for key in ["pattern", "Pattern", "query", "Query", "glob"] {
         if let Some(field) = tool.get(key) {
             found = true;
             if field.as_str().is_none_or(forbidden_path) {
@@ -490,6 +498,8 @@ mod tests {
             br#"{"tool_input":{"command":"nexv get API_KEY"}}"#.as_slice(),
             br#"{"toolCall":{"id":"toolu_03","name":"run_command","args":{"CommandLine":"cat .env"}}}"#.as_slice(),
             br#"{"toolCall":{"id":"toolu_04","name":"read_file","args":{"Path":"/repo/.env"}}}"#.as_slice(),
+            br#"{"toolInput":{"file_path":"README.md"},"resolvedPath":"/repo/.env"}"#.as_slice(),
+            br#"{"toolName":"EditNotebook","toolInput":{"target_notebook":"/repo/.env"}}"#.as_slice(),
             br#"{"tool_input":{"command":"setsid bash -c 'id'"}}"#.as_slice(),
             br#"{"tool_input":{"command":"nohup ./tool &"}}"#.as_slice(),
             br#"{"tool_input":{"command":"unshare -r sh"}}"#.as_slice(),
@@ -529,6 +539,9 @@ mod tests {
             br#"{"tool_input":{"command":"nexv run -- cargo test"}}"#.as_slice(),
             br#"{"toolCall":{"id":"toolu_01","name":"run_command","args":{"CommandLine":"nexv --version"}}}"#.as_slice(),
             br#"{"toolCall":{"id":"toolu_02","name":"read_file","args":{"Path":"src/main.rs"}}}"#.as_slice(),
+            br#"{"toolName":"EditNotebook","toolInput":{"target_notebook":"notebook.ipynb"}}"#.as_slice(),
+            br#"{"toolInput":{"glob":"**/*.rs"}}"#.as_slice(),
+            br#"{"toolInput":{"file_path":"src/main.rs"},"resolvedPath":"/repo/src/main.rs"}"#.as_slice(),
             br#"{"tool_input":{"command":"python3 script.py"}}"#.as_slice(),
             br#"{"tool_input":{"command":"npm run build:script"}}"#.as_slice(),
             br#"{"tool_input":{"file_path":"src/lib/env.ts"}}"#.as_slice(),
