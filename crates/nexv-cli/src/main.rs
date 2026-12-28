@@ -195,8 +195,13 @@ fn pre_init_doctor(cli_url: Option<&str>, root: &Path, dir: &Path, caller: &Call
 fn run() -> Result<i32> {
     let cli = Cli::parse();
     if let Action::Agent(Agent::Hook { client, post }) = &cli.action {
-        nexv_agent_guard::respond(client, *post, io::stdin().lock(), io::stdout().lock())?;
-        return Ok(0);
+        return nexv_agent_guard::respond(
+            client,
+            *post,
+            io::stdin().lock(),
+            io::stdout().lock(),
+            io::stderr().lock(),
+        );
     }
     nexv_crypto::harden_process()?;
     let caller = Caller::inspect();

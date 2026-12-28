@@ -1,6 +1,6 @@
 //! Conservative caller attribution and opt-in project hooks.
 mod hooks;
-pub use hooks::{install, respond};
+pub use hooks::{HOOK_FILES, install, install_clients, respond};
 
 use std::path::Path;
 use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System};
@@ -26,6 +26,7 @@ fn agent(name: &str) -> bool {
         "opencode",
         "grok",
         "agent-host",
+        "copilot",
     ]
     .iter()
     .any(|tag| lower.contains(tag))
@@ -48,6 +49,10 @@ impl Caller {
                 "WINDSURF_AGENT",
                 "ANTIGRAVITY_AGENT",
                 "MCP_SESSION_ID",
+                "GEMINI_CLI",
+                "COPILOT_CLI",
+                "GROK_SESSION_ID",
+                "OPENCODE",
             ]
             .iter()
             .any(|key| std::env::var_os(key).is_some()),
@@ -195,6 +200,7 @@ mod tests {
             "opencode",
             "grok",
             "agent-host",
+            "copilot",
             "claude-code",
             "gemini-cli",
         ] {
