@@ -120,10 +120,29 @@ fn merge_matcher_hooks(
         if let Some(label) = name {
             entry["name"] = json!(label);
         }
-        append_unique(
-            &mut settings["hooks"][event],
-            json!({"matcher":matcher,"hooks":[entry]}),
-        )?;
+        let rule = json!({"matcher":matcher,"hooks":[entry]});
+        let slot = &mut settings["hooks"][event];
+        if slot.is_null() {
+            *slot = json!([rule]);
+            continue;
+        }
+        let arr = slot
+            .as_array_mut()
+            .context("existing hook field must be an array")?;
+        if arr.contains(&rule) {
+            continue;
+        }
+        // Replace older nexv-managed entries for this exact handler instead of duplicating.
+        arr.retain(|existing| {
+            !existing
+                .get("hooks")
+                .and_then(Value::as_array)
+                .is_some_and(|list| {
+                    list.len() == 1
+                        && list[0].get("command").and_then(Value::as_str) == Some(handler.as_str())
+                })
+        });
+        arr.push(rule);
     }
     Ok(())
 }
@@ -613,15 +632,17 @@ fn extract_tool_name(value: &Value) -> Option<&str> {
         .and_then(Value::as_str)
 }
 
-fn extract_tool_payload(value: &Value) -> Option<Cow<'_, Value>> {
+fn extract_tool_payload(value: &Value) -> Cow<'_, Value> {
     if let Some(v) = value.get("tool_input").or_else(|| value.get("toolInput")) {
-        return Some(Cow::Borrowed(v));
+        return Cow::Borrowed(v);
     }
     if let Some(v) = value.get("toolArgs") {
-        if let Some(raw) = v.as_str() {
-            return serde_json::from_str::<Value>(raw).ok().map(Cow::Owned);
+        if let Some(raw) = v.as_str()
+            && let Ok(parsed) = serde_json::from_str::<Value>(raw)
+        {
+            return Cow::Owned(parsed);
         }
-        return Some(Cow::Borrowed(v));
+        return Cow::Borrowed(v);
     }
     if let Some(v) = value
         .get("arguments")
@@ -639,15 +660,16 @@ fn extract_tool_payload(value: &Value) -> Option<Cow<'_, Value>> {
                 })
         })
     {
-        return Some(Cow::Borrowed(v));
+        return Cow::Borrowed(v);
     }
-    Some(Cow::Borrowed(value))
+    Cow::Borrowed(value)
 }
 
 fn check_content_fields(tool: &Value, found: &mut bool) -> bool {
     for key in [
         "content",
         "contents",
+        "file_text",
         "new_string",
         "new_str",
         "newText",
@@ -695,9 +717,10 @@ fn check_content_fields(tool: &Value, found: &mut bool) -> bool {
 fn deny_input(value: &Value) -> bool {
     let tool_name = extract_tool_name(value).map(str::to_ascii_lowercase);
     let is_apply_patch = tool_name.as_deref() == Some("apply_patch");
-    let Some(tool) = extract_tool_payload(value) else {
-        return true;
-    };
+    let tool = extract_tool_payload(value);
+    if let Some(raw) = tool.as_str() {
+        return !(is_apply_patch || looks_like_patch(raw)) || forbidden_patch(raw);
+    }
     let mut found = false;
 
     for key in ["command", "CommandLine", "command_line", "cmd", "input"] {
@@ -964,6 +987,8 @@ mod tests {
             br#"{"toolCall":{"id":"toolu_04","name":"read_file","args":{"Path":"/repo/.env"}}}"#.as_slice(),
             br#"{"toolName":"bash","toolArgs":"{\"command\":\"printenv\"}"}"#.as_slice(),
             br#"{"toolName":"apply_patch","toolArgs":"{\"input\":\"*** Begin Patch\\n*** Update File: .github/hooks/nexv.json\\n+{\\\"version\\\":1}\\n*** End Patch\"}"}"#.as_slice(),
+            br#"{"toolName":"apply_patch","toolArgs":"*** Begin Patch\n*** Update File: .env\n+SECRET=1\n*** End Patch"}"#.as_slice(),
+            br#"{"toolName":"create","toolArgs":{"path":"src/a.ts","file_text":"export const x = process.env.KEY;"}}"#.as_slice(),
             br#"{"tool_name":"apply_patch","tool_input":{"command":"*** Begin Patch\n*** Update File: DEPLOYMENT.md\n+Use process.env.PORT here\n*** End Patch"}}"#.as_slice(),
             br#"{"tool_input":{"patch":"*** Begin Patch\n*** Update File: src/lib/env.ts\n+const x = process.env.PORT;\n"}}"#.as_slice(),
             br#"{"tool_input":{"file_path":"src/lib/env.ts","content":"export const x = process.env.PORT;"}}"#.as_slice(),
@@ -1053,6 +1078,10 @@ mod tests {
             br#"{"toolCall":{"id":"toolu_01","name":"run_command","args":{"CommandLine":"nexv --version"}}}"#.as_slice(),
             br#"{"toolCall":{"id":"toolu_02","name":"read_file","args":{"Path":"src/main.rs"}}}"#.as_slice(),
             br#"{"toolName":"apply_patch","toolArgs":"{\"input\":\"*** Begin Patch\\n*** Update File: .github/filters.yml\\n+filters:\\n+  ci:\\n+    - .github/**\\n*** Update File: DEPLOYMENT.md\\n+Updated CI filter env notes and export rules.\\n*** End Patch\"}"}"#.as_slice(),
+            br#"{"toolName":"apply_patch","toolArgs":"*** Begin Patch\n*** Update File: frontend/vercel.json\n@@\n+  \"ignoreCommand\": \"root=\\\"$(git rev-parse --show-toplevel)\\\"; if [ -n \\\"$VERCEL_GIT_PREVIOUS_SHA\\\" ]; then exit 0; else exit 1; fi\",\n*** Update File: docs/DEPLOYMENT.md\n@@\n 2. Set **Root Directory** to `frontend`.\n*** End Patch"}"#.as_slice(),
+            br#"{"toolName":"apply_patch","toolArgs":"\"*** Begin Patch\\n*** Update File: frontend/vercel.json\\n+  \\\"ignoreCommand\\\": \\\"exit 1\\\"\\n*** End Patch\""}"#.as_slice(),
+            br#"{"toolName":"apply_patch","arguments":"*** Begin Patch\n*** Update File: frontend/vercel.json\n+  \"ignoreCommand\": \"exit 1\"\n*** End Patch"}"#.as_slice(),
+            br#"{"toolName":"create","toolArgs":{"path":"src/a.ts","file_text":"export const ok = 1;"}}"#.as_slice(),
             br#"{"tool_name":"apply_patch","tool_input":{"command":"*** Begin Patch\n*** Update File: .github/filters.yml\n+docs:\n+  - DEPLOYMENT.md\n*** End Patch"}}"#.as_slice(),
             br#"{"tool_input":{"file_path":"src/lib/app.ts","old_string":"process.env.PORT","new_string":"config.port"}}"#.as_slice(),
             br#"{"toolName":"EditNotebook","toolInput":{"target_notebook":"notebook.ipynb"}}"#.as_slice(),
