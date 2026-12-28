@@ -118,6 +118,11 @@ pub fn unsafe_command(argv: &[String]) -> bool {
             | "fish"
             | "dash"
             | "csh"
+            | "setsid"
+            | "nohup"
+            | "disown"
+            | "script"
+            | "unshare"
     ) || argv.iter().skip(1).any(|arg| {
         let lower = arg.to_ascii_lowercase();
         matches!(
@@ -172,6 +177,11 @@ mod tests {
             vec!["powershell", "-enc", "ZQBjAGgAbwA="],
             vec!["powershell", "-enc:ZQBjAGgAbwA="],
             vec!["ruby", "--eval", "puts ENV"],
+            vec!["setsid", "true"],
+            vec!["nohup", "true"],
+            vec!["disown"],
+            vec!["/usr/bin/script", "-q", "/dev/null"],
+            vec!["unshare", "-r", "true"],
         ] {
             let argv: Vec<String> = blocked.into_iter().map(str::to_owned).collect();
             assert!(unsafe_command(&argv), "expected blocked: {argv:?}");
@@ -185,6 +195,7 @@ mod tests {
             vec!["cargo", "test"],
             vec!["go", "test", "-cover"],
             vec!["python3", "manage.py", "migrate"],
+            vec!["python3", "script.py"],
             vec!["/usr/bin/true"],
         ] {
             let argv: Vec<String> = allowed.into_iter().map(str::to_owned).collect();

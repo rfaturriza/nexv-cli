@@ -84,8 +84,12 @@ fn merge(settings: &mut Value, client: &str) -> Result<()> {
             "Bash(nexv guard *)",
             "Bash(nexv rm *)",
             "Bash(nexv unlock *)",
+            "Bash(nohup *)",
             "Bash(printenv)",
             "Bash(printenv *)",
+            "Bash(script *)",
+            "Bash(setsid *)",
+            "Bash(unshare *)",
         ] {
             append_unique(&mut settings["permissions"]["deny"], json!(rule))?;
         }
@@ -157,6 +161,49 @@ fn forbidden_path(path: &str) -> bool {
     .any(|pattern| normalized.contains(pattern))
 }
 
+fn invokes_pty_script(normalized: &str) -> bool {
+    for segment in normalized.split([';', '\n', '|', '&', '(', ')', '`']) {
+        let mut tokens = segment.split_whitespace().peekable();
+        while let Some(tok) = tokens.peek().copied() {
+            let is_env_assign = tok.contains('=')
+                && !tok.starts_with('-')
+                && !tok.starts_with('/')
+                && !tok.starts_with('.');
+            let is_wrapper = matches!(
+                tok,
+                "sudo" | "command" | "exec" | "time" | "builtin" | "nice"
+            );
+            if is_env_assign || is_wrapper {
+                tokens.next();
+                continue;
+            }
+            break;
+        }
+        let Some(head) = tokens.next() else {
+            continue;
+        };
+        let stem = head
+            .rsplit('/')
+            .next()
+            .unwrap_or(head)
+            .strip_suffix(".exe")
+            .unwrap_or_else(|| head.rsplit('/').next().unwrap_or(head));
+        if stem == "script" {
+            return true;
+        }
+        let rest: Vec<&str> = tokens.collect();
+        for pair in rest.windows(2) {
+            if matches!(pair[0], "xargs" | "-exec" | "-execdir") {
+                let target = pair[1].rsplit('/').next().unwrap_or(pair[1]);
+                if target.strip_suffix(".exe").unwrap_or(target) == "script" {
+                    return true;
+                }
+            }
+        }
+    }
+    false
+}
+
 fn forbidden_command(text: &str) -> bool {
     let normalized = text.to_ascii_lowercase().replace('\\', "/");
     if [
@@ -196,9 +243,19 @@ fn forbidden_command(text: &str) -> bool {
     words.iter().any(|w| {
         matches!(
             *w,
-            "printenv" | "env" | "set" | "export" | "declare" | "compgen"
+            "printenv"
+                | "env"
+                | "set"
+                | "export"
+                | "declare"
+                | "compgen"
+                | "setsid"
+                | "nohup"
+                | "disown"
+                | "unshare"
         )
-    }) || (words.contains(&"echo") && normalized.contains('$'))
+    }) || invokes_pty_script(&normalized)
+        || (words.contains(&"echo") && normalized.contains('$'))
         || (words.contains(&"nexv")
             && words.iter().any(|word| {
                 matches!(
@@ -368,6 +425,8 @@ mod tests {
         assert!(deny.contains(&json!("Read(./.env)")));
         assert!(deny.contains(&json!("Bash(printenv)")));
         assert!(deny.contains(&json!("Bash(nexv unlock *)")));
+        assert!(deny.contains(&json!("Bash(setsid *)")));
+        assert!(deny.contains(&json!("Bash(script *)")));
         let pre_matcher = parsed["hooks"]["PreToolUse"][0]["matcher"]
             .as_str()
             .unwrap();
@@ -416,6 +475,11 @@ mod tests {
                 .as_slice(),
             br#"{"tool_input":{"command":"echo $API_KEY"}}"#.as_slice(),
             br#"{"tool_input":{"command":"nexv get API_KEY"}}"#.as_slice(),
+            br#"{"tool_input":{"command":"setsid bash -c 'id'"}}"#.as_slice(),
+            br#"{"tool_input":{"command":"nohup ./tool &"}}"#.as_slice(),
+            br#"{"tool_input":{"command":"unshare -r sh"}}"#.as_slice(),
+            br#"{"tool_input":{"command":"/usr/bin/script -q /dev/null"}}"#.as_slice(),
+            br#"{"tool_input":{"command":"cd /tmp && sudo script -q /dev/null"}}"#.as_slice(),
             br#"{"tool_input":{"file_path":"nexv.toml"}}"#.as_slice(),
             br#"{"tool_input":{"file_path":".env"}}"#.as_slice(),
             br#"{"tool_input":{"filepath":".env.local"}}"#.as_slice(),
@@ -448,6 +512,8 @@ mod tests {
 
         let safe_inputs = [
             br#"{"tool_input":{"command":"nexv run -- cargo test"}}"#.as_slice(),
+            br#"{"tool_input":{"command":"python3 script.py"}}"#.as_slice(),
+            br#"{"tool_input":{"command":"npm run build:script"}}"#.as_slice(),
             br#"{"tool_input":{"file_path":"src/lib/env.ts"}}"#.as_slice(),
             br#"{"tool_input":{"filepath":"src/export-utils.ts"}}"#.as_slice(),
             br#"{"tool_input":{"Path":"/repo/src/set-theme.tsx"}}"#.as_slice(),
