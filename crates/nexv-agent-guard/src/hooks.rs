@@ -314,6 +314,16 @@ fn deny_input(value: &Value) -> bool {
         .get("tool_input")
         .or_else(|| value.get("toolInput"))
         .or_else(|| value.get("arguments"))
+        .or_else(|| {
+            value
+                .get("toolCall")
+                .or_else(|| value.get("tool_call"))
+                .and_then(|tc| {
+                    tc.get("args")
+                        .or_else(|| tc.get("arguments"))
+                        .or_else(|| tc.get("input"))
+                })
+        })
         .unwrap_or(value);
     let mut found = false;
 
@@ -335,6 +345,9 @@ fn deny_input(value: &Value) -> bool {
         "target_file",
         "AbsolutePath",
         "TargetFile",
+        "SearchPath",
+        "SearchDirectory",
+        "search_path",
         "uri",
     ] {
         if let Some(field) = tool.get(key) {
@@ -361,7 +374,7 @@ fn deny_input(value: &Value) -> bool {
         }
     }
 
-    for key in ["pattern", "query"] {
+    for key in ["pattern", "Pattern", "query", "Query"] {
         if let Some(field) = tool.get(key) {
             found = true;
             if field.as_str().is_none_or(forbidden_path) {
@@ -475,6 +488,8 @@ mod tests {
                 .as_slice(),
             br#"{"tool_input":{"command":"echo $API_KEY"}}"#.as_slice(),
             br#"{"tool_input":{"command":"nexv get API_KEY"}}"#.as_slice(),
+            br#"{"toolCall":{"id":"toolu_03","name":"run_command","args":{"CommandLine":"cat .env"}}}"#.as_slice(),
+            br#"{"toolCall":{"id":"toolu_04","name":"read_file","args":{"Path":"/repo/.env"}}}"#.as_slice(),
             br#"{"tool_input":{"command":"setsid bash -c 'id'"}}"#.as_slice(),
             br#"{"tool_input":{"command":"nohup ./tool &"}}"#.as_slice(),
             br#"{"tool_input":{"command":"unshare -r sh"}}"#.as_slice(),
@@ -512,6 +527,8 @@ mod tests {
 
         let safe_inputs = [
             br#"{"tool_input":{"command":"nexv run -- cargo test"}}"#.as_slice(),
+            br#"{"toolCall":{"id":"toolu_01","name":"run_command","args":{"CommandLine":"nexv --version"}}}"#.as_slice(),
+            br#"{"toolCall":{"id":"toolu_02","name":"read_file","args":{"Path":"src/main.rs"}}}"#.as_slice(),
             br#"{"tool_input":{"command":"python3 script.py"}}"#.as_slice(),
             br#"{"tool_input":{"command":"npm run build:script"}}"#.as_slice(),
             br#"{"tool_input":{"file_path":"src/lib/env.ts"}}"#.as_slice(),
