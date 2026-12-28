@@ -1,6 +1,6 @@
 //! Conservative caller attribution and opt-in project hooks.
 mod hooks;
-pub use hooks::{install, respond};
+pub use hooks::{HOOK_FILES, install, install_clients, respond};
 
 use std::path::Path;
 use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System};
@@ -24,6 +24,9 @@ fn agent(name: &str) -> bool {
         "aider",
         "cline",
         "opencode",
+        "grok",
+        "agent-host",
+        "copilot",
     ]
     .iter()
     .any(|tag| lower.contains(tag))
@@ -46,6 +49,10 @@ impl Caller {
                 "WINDSURF_AGENT",
                 "ANTIGRAVITY_AGENT",
                 "MCP_SESSION_ID",
+                "GEMINI_CLI",
+                "COPILOT_CLI",
+                "GROK_SESSION_ID",
+                "OPENCODE",
             ]
             .iter()
             .any(|key| std::env::var_os(key).is_some()),
@@ -118,6 +125,11 @@ pub fn unsafe_command(argv: &[String]) -> bool {
             | "fish"
             | "dash"
             | "csh"
+            | "setsid"
+            | "nohup"
+            | "disown"
+            | "script"
+            | "unshare"
     ) || argv.iter().skip(1).any(|arg| {
         let lower = arg.to_ascii_lowercase();
         matches!(
@@ -172,12 +184,26 @@ mod tests {
             vec!["powershell", "-enc", "ZQBjAGgAbwA="],
             vec!["powershell", "-enc:ZQBjAGgAbwA="],
             vec!["ruby", "--eval", "puts ENV"],
+            vec!["setsid", "true"],
+            vec!["nohup", "true"],
+            vec!["disown"],
+            vec!["/usr/bin/script", "-q", "/dev/null"],
+            vec!["unshare", "-r", "true"],
         ] {
             let argv: Vec<String> = blocked.into_iter().map(str::to_owned).collect();
             assert!(unsafe_command(&argv), "expected blocked: {argv:?}");
         }
 
-        for expected_agent in ["aider", "cline", "opencode", "claude-code", "gemini-cli"] {
+        for expected_agent in [
+            "aider",
+            "cline",
+            "opencode",
+            "grok",
+            "agent-host",
+            "copilot",
+            "claude-code",
+            "gemini-cli",
+        ] {
             assert!(agent(expected_agent), "expected agent: {expected_agent}");
         }
 
@@ -185,6 +211,7 @@ mod tests {
             vec!["cargo", "test"],
             vec!["go", "test", "-cover"],
             vec!["python3", "manage.py", "migrate"],
+            vec!["python3", "script.py"],
             vec!["/usr/bin/true"],
         ] {
             let argv: Vec<String> = allowed.into_iter().map(str::to_owned).collect();

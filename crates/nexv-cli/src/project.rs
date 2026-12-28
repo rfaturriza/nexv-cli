@@ -249,6 +249,13 @@ impl Session {
         Ok(())
     }
 
+    fn install_guard(&mut self, scope: &nexv_vault::Scope, clients: &[String]) -> Result<()> {
+        self.record(scope, "agent guard", vec![], None)?;
+        nexv_agent_guard::install_clients(&self.root, clients)?;
+        println!("Installed project hooks. Review and trust them in each agent.");
+        Ok(())
+    }
+
     fn admin(&mut self, cfg: &Config, cache: &mut Cache, action: Action) -> Result<()> {
         let state = &mut cache.state;
         match action {
@@ -297,11 +304,11 @@ impl Session {
                 }
                 return Ok(());
             }
-            Action::Agent(Agent::Guard { install: true }) => {
-                self.record(&state.scope, "agent guard", vec![], None)?;
-                nexv_agent_guard::install(&self.root)?;
-                println!("Installed project hooks. Review and trust them in each agent.");
-                return Ok(());
+            Action::Agent(Agent::Guard {
+                install: true,
+                clients,
+            }) => {
+                return self.install_guard(&state.scope, &clients);
             }
             Action::Agent(Agent::Allow { command }) => {
                 ensure!(
@@ -503,19 +510,19 @@ impl Session {
             checkpoints.len()
         );
 
-        let hooks = [
-            ".claude/settings.json",
-            ".codex/hooks.json",
-            ".cursor/hooks.json",
-            ".agents/hooks.json",
-        ];
-        let installed_hooks: Vec<&str> = hooks
-            .into_iter()
+        let hook_paths: Vec<String> = nexv_agent_guard::HOOK_FILES
+            .iter()
+            .map(|(_, folder, file)| format!("{folder}/{file}"))
+            .collect();
+        let installed_hooks: Vec<&str> = hook_paths
+            .iter()
+            .map(String::as_str)
             .filter(|rel| self.root.join(rel).is_file())
             .collect();
         println!(
-            "  Agent guard hooks: {}/4 ({})",
+            "  Agent guard hooks: {}/{} ({})",
             installed_hooks.len(),
+            hook_paths.len(),
             if installed_hooks.is_empty() {
                 "none — run 'nexv agent guard --install'".into()
             } else {

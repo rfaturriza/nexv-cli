@@ -183,6 +183,9 @@ pub enum Agent {
     Guard {
         #[arg(long, required = true)]
         install: bool,
+        /// Optionally install hooks for specific client(s) only
+        #[arg(long = "client")]
+        clients: Vec<String>,
     },
     /// Approve an exact command for restricted execution
     Allow {
