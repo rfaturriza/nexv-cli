@@ -1029,8 +1029,8 @@ mod tests {
                 let code = respond(client, false, payload, &mut out, &mut err)?;
                 if client == "windsurf" {
                     assert_eq!(code, 2, "windsurf must exit 2 on deny");
-                    assert!(out.is_empty());
-                    assert!(!err.is_empty());
+                    assert_eq!(out, [] as [u8; 0]);
+                    assert_ne!(err, [] as [u8; 0]);
                     continue;
                 }
                 assert_eq!(code, 0, "{client} pre-hook exit code");
@@ -1066,7 +1066,7 @@ mod tests {
                 respond("windsurf", true, payload, &mut ws_post, Vec::new())?,
                 0
             );
-            assert!(ws_post.is_empty());
+            assert_eq!(ws_post, [] as [u8; 0]);
         }
         Ok(())
     }
@@ -1109,7 +1109,7 @@ mod tests {
                 let code = respond(client, false, safe, &mut out, &mut err)?;
                 assert_eq!(code, 0, "{client} should allow {safe:?}");
                 if client == "windsurf" {
-                    assert!(out.is_empty());
+                    assert_eq!(out, [] as [u8; 0]);
                     continue;
                 }
                 let val: Value = serde_json::from_slice(&out)?;
