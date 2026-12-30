@@ -54,7 +54,9 @@ nexv import .env --shred
 # 3. Add or update secrets securely via TTY prompt (or pipe with --stdin)
 nexv set API_KEY
 
-# 4. Install fail-closed AI-agent guard hooks (.claude, .codex, .cursor, .agents)
+# 4. Install fail-closed AI-agent guard hooks (10 clients: Claude, Codex, Cursor,
+#    Antigravity, Copilot, Grok, Gemini CLI, Windsurf, Cline, OpenCode).
+#    Pass --client <name> (repeatable) to install selectively.
 nexv agent guard --install
 
 # 5. Allowlist exact non-shell argv digests for AI agents
@@ -150,4 +152,47 @@ steps:
 Before finishing, run only safe checks (`nexv --version`, `nexv doctor`, `nexv vault status`, `nexv audit verify`, `nexv relay status` if configured), confirm zero plaintext `.env*` files remain referenced in tracked config, and summarize:
 1. What files you updated in the repo (e.g., `.gitignore`, CI workflow, scripts)
 2. Which human-only commands I still need to run directly in my terminal
+```
+
+---
+
+## Supported Agent Hook Targets (`nexv agent guard --install`)
+
+Running `nexv agent guard --install` installs or merges fail-closed hooks into 10 client configurations (use repeatable `--client <name>` to install selectively):
+
+| Client | Path | Format / Notes |
+| --- | --- | --- |
+| `claude` | `.claude/settings.json` | `PreToolUse`/`PostToolUse` + `permissions.deny` |
+| `codex` | `.codex/hooks.json` | `PreToolUse`/`PostToolUse` (routes `apply_patch` in `tool_input.command`) |
+| `cursor` | `.cursor/hooks.json` | `beforeShellExecution`, `beforeReadFile`, `afterShellExecution` |
+| `antigravity` | `.agents/hooks.json` | `PreToolUse`/`PostToolUse` (parses nested `toolCall.args`) |
+| `copilot` | `.github/hooks/nexv.json` | `preToolUse`/`postToolUse` (`bash` & `powershell`, parses JSON-string `toolArgs`) |
+| `grok` | `.grok/hooks/nexv.json` | `PreToolUse`/`PostToolUse` (also reads `resolvedPath`, `target_notebook`, `glob`) |
+| `gemini` | `.gemini/settings.json` | `tools.enableHooks = true`, `BeforeTool`/`AfterTool` |
+| `windsurf` | `.windsurf/hooks.json` | `pre_read_code`, `pre_write_code`, `pre_run_command`, `pre_mcp_tool_use`, `post_run_command` (exits `2` + `stderr` on deny) |
+| `cline` | `.clinerules/hooks/PreToolUse` | Executable `#!/bin/sh` wrapper (`0755` on Unix, returns `{"cancel":true|false}`); custom files without `nexv-managed` are preserved |
+| `opencode` | `.opencode/plugins/nexv.ts` | Zero-dependency V1-compatible plugin (`tool.execute.before`); custom files without `nexv-managed` are preserved |
+
+- **Aider**: Aider does not provide a `PreToolUse` hook API (only git hooks via `--git-commit-verify`). `Caller::inspect()` still recognizes `aider` process names for restricted `nexv run` execution.
+- **OpenCode V2 plugin alternative**: If your OpenCode V2 setup imports `@opencode/plugin` in `.opencode/package.json`, replace `.opencode/plugins/nexv.ts` with:
+
+```ts
+import { Plugin } from "@opencode/plugin";
+import { execFileSync } from "node:child_process";
+
+export default Plugin.define({
+  id: "nexv.guard",
+  async setup(ctx) {
+    await ctx.tool.hook("execute.before", (event) => {
+      const stdout = execFileSync("nexv", ["agent", "hook", "--client", "opencode"], {
+        input: JSON.stringify({ toolName: event.tool, toolArgs: event.input ?? {} }),
+        encoding: "utf8",
+      });
+      const res = JSON.parse(stdout || "{}") as { decision?: string; reason?: string };
+      if (res.decision === "deny") {
+        throw new Error(res.reason ?? "NEXV blocked access to credentials or security settings");
+      }
+    });
+  },
+});
 ```
